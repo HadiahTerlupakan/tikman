@@ -1,0 +1,231 @@
+package acs
+
+import (
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/tikman/olt-provisioning/internal/models"
+	"github.com/tikman/olt-provisioning/internal/utils"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+// Data model roots of the two TR-069 trees.
+const (
+	rootTR098  = "InternetGatewayDevice."
+	rootTR181  = "Device."
+	modelTR098 = "tr098"
+	modelTR181 = "tr181"
+)
+
+const (
+	eventBoot      = "1 BOOT"
+	eventBootstrap = "0 BOOTSTRAP"
+	paramBatchSize = 500
+)
+
+// secretSuffixes mark parameters whose values are stored encrypted.
+var secretSuffixes = []string{"Password", "KeyPassphrase", "PreSharedKey", "WEPKey"}
+
+// ErrNoDevice is returned when no device matches.
+var ErrNoDevice = errors.New("acs: no such device")
+
+// Store keeps devices, their parameters and their tasks. Key encrypts secrets.
+type Store struct {
+	DB  *gorm.DB
+	Key string
+}
+
+// DeviceKey is a CPE's identity: oui-productclass-serial.
+func DeviceKey(id DeviceID) string {
+	return id.OUI + "-" + id.ProductClass + "-" + id.SerialNumber
+}
+
+// Root returns the data model root a device's paths start with.
+func Root(dataModel string) string {
+	if dataModel == modelTR181 {
+		return rootTR181
+	}
+	return rootTR098
+}
+
+// DeviceByUsername finds the device that owns a CWMP username.
+func (s *Store) DeviceByUsername(u string) (*models.ACSDevice, error) {
+	if u == "" {
+		return nil, ErrNoDevice
+	}
+	return s.findDevice("cwmp_username = ?", u)
+}
+
+// DeviceByKey finds a device by its DeviceKey.
+func (s *Store) DeviceByKey(key string) (*models.ACSDevice, error) {
+	return s.findDevice("device_key = ?", key)
+}
+
+// DeviceByID finds a device by its ID.
+func (s *Store) DeviceByID(id uuid.UUID) (*models.ACSDevice, error) {
+	return s.findDevice("id = ?", id)
+}
+
+func (s *Store) findDevice(query string, arg any) (*models.ACSDevice, error) {
+	var d models.ACSDevice
+	err := s.DB.Where(query, arg).First(&d).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrNoDevice
+	}
+	return &d, err
+}
+
+// UpsertFromInform records an Inform: the device (created if new, with created
+// true), an event row and the parameters the Inform carried.
+func (s *Store) UpsertFromInform(in *Inform, remoteIP string) (*models.ACSDevice, bool, error) {
+	d, err := s.DeviceByKey(DeviceKey(in.DeviceID))
+	created := errors.Is(err, ErrNoDevice)
+	if err != nil && !created {
+		return nil, false, err
+	}
+	if created {
+		d = &models.ACSDevice{DeviceKey: DeviceKey(in.DeviceID), State: models.ACSStateQuarantined}
+	}
+	if err := s.applyInform(d, in, remoteIP); err != nil {
+		return nil, false, err
+	}
+	if err := s.DB.Save(d).Error; err != nil {
+		return nil, false, err
+	}
+	events, _ := json.Marshal(in.Events)
+	if err := s.DB.Create(&models.ACSEvent{DeviceID: d.ID, Events: events, RemoteIP: remoteIP, At: time.Now()}).Error; err != nil {
+		return nil, false, err
+	}
+	return d, created, s.SaveValues(d.ID, in.ParameterList)
+}
+
+func (s *Store) applyInform(d *models.ACSDevice, in *Inform, remoteIP string) error {
+	now := time.Now()
+	d.OUI, d.ProductClass = in.DeviceID.OUI, in.DeviceID.ProductClass
+	d.SerialNumber, d.Manufacturer = in.DeviceID.SerialNumber, in.DeviceID.Manufacturer
+	d.RemoteIP, d.LastInformAt = remoteIP, &now
+	if hasEvent(in.Events, eventBoot) {
+		d.LastBootAt = &now
+	}
+	for _, p := range in.ParameterList {
+		applyInformParam(d, p)
+	}
+	if d.ONTID != nil {
+		return nil
+	}
+	ontID, err := LinkONT(s.DB, d.SerialNumber)
+	d.ONTID = ontID
+	return err
+}
+
+func applyInformParam(d *models.ACSDevice, p ParamValue) {
+	switch {
+	case strings.HasPrefix(p.Name, rootTR098):
+		d.DataModel = modelTR098
+	case strings.HasPrefix(p.Name, rootTR181):
+		d.DataModel = modelTR181
+	}
+	switch {
+	case strings.HasSuffix(p.Name, ".DeviceInfo.SoftwareVersion"):
+		d.SoftwareVersion = p.Value
+	case strings.HasSuffix(p.Name, ".ManagementServer.ConnectionRequestURL"):
+		d.CRURL = p.Value
+	}
+}
+
+func hasEvent(events []string, code string) bool {
+	for _, e := range events {
+		if e == code {
+			return true
+		}
+	}
+	return false
+}
+
+func isSecret(path string) bool {
+	last := path[strings.LastIndexByte(path, '.')+1:]
+	for _, suffix := range secretSuffixes {
+		if strings.HasSuffix(last, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+// SaveValues stores parameter values, encrypting the secret ones.
+func (s *Store) SaveValues(deviceID uuid.UUID, ps []ParamValue) error {
+	if len(ps) == 0 {
+		return nil
+	}
+	rows := make([]models.ACSParameter, 0, len(ps))
+	for _, p := range ps {
+		row := models.ACSParameter{DeviceID: deviceID, Path: p.Name, Value: p.Value, Type: p.Type, Secret: isSecret(p.Name), UpdatedAt: time.Now()}
+		if row.Secret && row.Value != "" {
+			enc, err := utils.Encrypt(row.Value, s.Key)
+			if err != nil {
+				return err
+			}
+			row.Value = enc
+		}
+		rows = append(rows, row)
+	}
+	upsert := clause.OnConflict{
+		Columns:   []clause.Column{{Name: "device_id"}, {Name: "path"}},
+		DoUpdates: clause.AssignmentColumns([]string{"value", "type", "secret", "updated_at"}),
+	}
+	return s.DB.Clauses(upsert).CreateInBatches(rows, paramBatchSize).Error
+}
+
+// SaveNames stores which parameters exist and are writable, keeping values.
+func (s *Store) SaveNames(deviceID uuid.UUID, ps []ParamInfo) error {
+	if len(ps) == 0 {
+		return nil
+	}
+	rows := make([]models.ACSParameter, 0, len(ps))
+	for _, p := range ps {
+		writable := p.Writable
+		rows = append(rows, models.ACSParameter{DeviceID: deviceID, Path: p.Name, Writable: &writable, Secret: isSecret(p.Name), UpdatedAt: time.Now()})
+	}
+	upsert := clause.OnConflict{
+		Columns:   []clause.Column{{Name: "device_id"}, {Name: "path"}},
+		DoUpdates: clause.AssignmentColumns([]string{"writable"}),
+	}
+	return s.DB.Clauses(upsert).CreateInBatches(rows, paramBatchSize).Error
+}
+
+// DevicePassword decrypts a device's CWMP password.
+func (s *Store) DevicePassword(d *models.ACSDevice) (string, error) {
+	return utils.Decrypt(d.CWMPPasswordEnc, s.Key)
+}
+
+// CRPassword decrypts a device's Connection Request password.
+func (s *Store) CRPassword(d *models.ACSDevice) (string, error) {
+	return utils.Decrypt(d.CRPasswordEnc, s.Key)
+}
+
+// SetCredentials stores a device's own credentials and activates it.
+func (s *Store) SetCredentials(id uuid.UUID, user, pass, crUser, crPass string) error {
+	enc, err := utils.Encrypt(pass, s.Key)
+	if err != nil {
+		return err
+	}
+	crEnc, err := utils.Encrypt(crPass, s.Key)
+	if err != nil {
+		return err
+	}
+	return s.DB.Model(&models.ACSDevice{}).Where("id = ?", id).Updates(map[string]any{
+		"cwmp_username": user, "cwmp_password_enc": enc,
+		"cr_username": crUser, "cr_password_enc": crEnc,
+		"state": models.ACSStateActive,
+	}).Error
+}
+
+// PurgeEvents deletes inform history older than before.
+func (s *Store) PurgeEvents(before time.Time) (int64, error) {
+	res := s.DB.Where("at < ?", before).Delete(&models.ACSEvent{})
+	return res.RowsAffected, res.Error
+}
