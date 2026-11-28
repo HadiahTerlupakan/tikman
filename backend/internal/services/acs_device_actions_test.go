@@ -1,0 +1,125 @@
+package services
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/tikman/olt-provisioning/internal/models"
+	"gorm.io/gorm"
+)
+
+func acsTasks(t *testing.T, db *gorm.DB, id uuid.UUID) []models.ACSTask {
+	var tasks []models.ACSTask
+	require.NoError(t, db.Where("device_id = ?", id).Find(&tasks).Error)
+	return tasks
+}
+
+func acsAudits(t *testing.T, db *gorm.DB) []models.AuditLog {
+	var logs []models.AuditLog
+	require.NoError(t, db.Find(&logs).Error)
+	return logs
+}
+
+func TestAct_RefreshQueuesAndWakes(t *testing.T) {
+	svc, db, w := newACSTestService(t)
+	d := seedACSDevice(t, db, "TEST00000010", time.Minute, models.ACSStateActive)
+	actor := uuid.New()
+
+	res, err := svc.Act(context.Background(), d.ID, ACSActionRefresh, actor)
+	require.NoError(t, err)
+	assert.True(t, res.Woken)
+	require.NotNil(t, res.Task)
+
+	tasks := acsTasks(t, db, d.ID)
+	require.Len(t, tasks, 1)
+	assert.Equal(t, models.ACSTaskRefresh, tasks[0].Kind)
+	assert.Equal(t, models.ACSTaskQueued, tasks[0].Status)
+	assert.Equal(t, tasks[0].ID, res.Task.ID)
+	require.NotNil(t, tasks[0].CreatedBy)
+	assert.Equal(t, actor, *tasks[0].CreatedBy)
+	assert.Equal(t, []uuid.UUID{d.ID}, w.ids)
+
+	logs := acsAudits(t, db)
+	require.Len(t, logs, 1)
+	assert.Equal(t, "acs_refresh", logs[0].Action)
+	assert.Equal(t, "acs_device", logs[0].ResourceType)
+	assert.Equal(t, d.ID, *logs[0].ResourceID)
+}
+
+func TestAct_SummonOnlyWakes(t *testing.T) {
+	svc, db, w := newACSTestService(t)
+	d := seedACSDevice(t, db, "TEST00000011", time.Minute, models.ACSStateActive)
+
+	res, err := svc.Act(context.Background(), d.ID, ACSActionSummon, uuid.New())
+	require.NoError(t, err)
+	assert.Nil(t, res.Task)
+	assert.True(t, res.Woken)
+	assert.Empty(t, acsTasks(t, db, d.ID))
+	assert.Len(t, w.ids, 1)
+	logs := acsAudits(t, db)
+	require.Len(t, logs, 1)
+	assert.Equal(t, "acs_summon", logs[0].Action)
+}
+
+func TestAct_DuplicateRebootReturnsQueuedTask(t *testing.T) {
+	svc, db, _ := newACSTestService(t)
+	d := seedACSDevice(t, db, "TEST00000012", time.Minute, models.ACSStateActive)
+
+	first, err := svc.Act(context.Background(), d.ID, ACSActionReboot, uuid.New())
+	require.NoError(t, err)
+	second, err := svc.Act(context.Background(), d.ID, ACSActionReboot, uuid.New())
+	require.NoError(t, err)
+
+	tasks := acsTasks(t, db, d.ID)
+	require.Len(t, tasks, 1)
+	assert.Equal(t, models.ACSTaskReboot, tasks[0].Kind)
+	assert.Equal(t, tasks[0].ID, first.Task.ID)
+	assert.Equal(t, tasks[0].ID, second.Task.ID)
+}
+
+func TestAct_WakeFailureStillQueues(t *testing.T) {
+	svc, db, w := newACSTestService(t)
+	w.err = errors.New("redis: connection refused")
+	d := seedACSDevice(t, db, "TEST00000013", time.Minute, models.ACSStateActive)
+
+	res, err := svc.Act(context.Background(), d.ID, ACSActionReboot, uuid.New())
+	require.NoError(t, err)
+	assert.False(t, res.Woken)
+	require.NotNil(t, res.Task)
+	assert.Len(t, acsTasks(t, db, d.ID), 1)
+}
+
+func TestAct_QuarantinedDeviceRefused(t *testing.T) {
+	for _, state := range []models.ACSDeviceState{models.ACSStateQuarantined, models.ACSStateDisabled} {
+		t.Run(string(state), func(t *testing.T) {
+			svc, db, w := newACSTestService(t)
+			d := seedACSDevice(t, db, "TEST00000014", time.Minute, state)
+
+			_, err := svc.Act(context.Background(), d.ID, ACSActionReboot, uuid.New())
+			assert.ErrorIs(t, err, ErrACSDeviceNotActive)
+			assert.Empty(t, acsTasks(t, db, d.ID))
+			assert.Empty(t, w.ids)
+		})
+	}
+}
+
+func TestAct_UnknownAction(t *testing.T) {
+	svc, db, w := newACSTestService(t)
+	d := seedACSDevice(t, db, "TEST00000015", time.Minute, models.ACSStateActive)
+
+	_, err := svc.Act(context.Background(), d.ID, ACSAction("factory_reset"), uuid.New())
+	assert.ErrorIs(t, err, ErrACSUnknownAction)
+	assert.Empty(t, acsTasks(t, db, d.ID))
+	assert.Empty(t, w.ids)
+}
+
+func TestAct_UnknownDeviceIsNotFound(t *testing.T) {
+	svc, _, _ := newACSTestService(t)
+	_, err := svc.Act(context.Background(), uuid.New(), ACSActionSummon, uuid.New())
+	assert.ErrorIs(t, err, ErrACSDeviceNotFound)
+}

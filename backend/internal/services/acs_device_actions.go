@@ -1,0 +1,99 @@
+package services
+
+import (
+	"context"
+	"errors"
+
+	"github.com/google/uuid"
+	"github.com/tikman/olt-provisioning/internal/models"
+	"go.uber.org/zap"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+// ACSAction is what a user asks of a device from the ACS pages.
+type ACSAction string
+
+// The actions the pages offer.
+const (
+	ACSActionSummon  ACSAction = "summon"
+	ACSActionRefresh ACSAction = "refresh"
+	ACSActionReboot  ACSAction = "reboot"
+)
+
+const acsAuditResource = "acs_device"
+
+// acsActionTasks maps each action to the task it queues; summon queues none.
+var acsActionTasks = map[ACSAction]models.ACSTaskKind{
+	ACSActionSummon:  "",
+	ACSActionRefresh: models.ACSTaskRefresh,
+	ACSActionReboot:  models.ACSTaskReboot,
+}
+
+var (
+	// ErrACSDeviceNotActive is returned for an action on a device acsd does
+	// not work with: quarantined or disabled.
+	ErrACSDeviceNotActive = errors.New("acs device is not active")
+	// ErrACSUnknownAction is returned for an action the pages do not offer.
+	ErrACSUnknownAction = errors.New("unknown acs action")
+)
+
+// ACSActionResult is the queued task (nil for summon) and whether acsd was
+// asked to wake the device now. Woken false means it runs at the next inform.
+type ACSActionResult struct {
+	Task  *models.ACSTask `json:"task,omitempty"`
+	Woken bool            `json:"woken"`
+}
+
+// Act queues the action's task, unless one of that kind is already queued,
+// in which case that one is returned: a double-clicked reboot reboots once.
+func (s *ACSDeviceService) Act(ctx context.Context, id uuid.UUID, action ACSAction, actor uuid.UUID) (*ACSActionResult, error) {
+	kind, ok := acsActionTasks[action]
+	if !ok {
+		return nil, ErrACSUnknownAction
+	}
+	res := &ACSActionResult{}
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var d models.ACSDevice
+		// The row lock serialises two clicks, so both cannot see "none queued".
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id, state").Where("id = ?", id).First(&d).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrACSDeviceNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if d.State != models.ACSStateActive {
+			return ErrACSDeviceNotActive
+		}
+		if kind == "" {
+			return nil
+		}
+		res.Task, err = queueOnce(tx, id, kind, actor)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	_ = s.audit.Log(actor, "acs_"+string(action), acsAuditResource, id, nil, nil, "", "")
+	if err := s.wake(ctx, id); err != nil {
+		s.logger.Warn("ACS wake failed; the task waits for the next inform", zap.String("device_id", id.String()), zap.Error(err))
+		return res, nil
+	}
+	res.Woken = true
+	return res, nil
+}
+
+func queueOnce(tx *gorm.DB, id uuid.UUID, kind models.ACSTaskKind, actor uuid.UUID) (*models.ACSTask, error) {
+	var queued models.ACSTask
+	err := tx.Omit("payload").Where("device_id = ? AND kind = ? AND status = ?", id, kind, models.ACSTaskQueued).
+		Order("created_at").First(&queued).Error
+	if err == nil {
+		return &queued, nil
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, err
+	}
+	task := &models.ACSTask{DeviceID: id, Kind: kind, Status: models.ACSTaskQueued, CreatedBy: &actor}
+	return task, tx.Create(task).Error
+}
