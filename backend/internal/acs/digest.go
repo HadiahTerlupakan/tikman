@@ -1,0 +1,138 @@
+package acs
+
+import (
+	"crypto/md5"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"fmt"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+)
+
+// nonceTTL is how long an issued nonce stays valid. A CPE answers a challenge
+// within seconds; five minutes leaves room for a slow one and little for replay.
+const nonceTTL = 5 * time.Minute
+
+const digestScheme = "digest "
+
+// DigestCreds is a parsed Digest Authorization header.
+type DigestCreds struct {
+	Username, Realm, Nonce, URI, Response, QOP, NC, CNonce string
+}
+
+// DigestServer issues and checks HTTP Digest (RFC 2617, MD5) challenges.
+type DigestServer struct {
+	realm  string
+	mu     sync.Mutex
+	nonces map[string]time.Time
+	now    func() time.Time
+}
+
+// NewDigestServer returns a DigestServer for realm.
+func NewDigestServer(realm string) *DigestServer {
+	return &DigestServer{realm: realm, nonces: map[string]time.Time{}, now: time.Now}
+}
+
+// Challenge answers 401 with a fresh nonce.
+func (d *DigestServer) Challenge(w http.ResponseWriter) {
+	w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Digest realm="%s", qop="auth", nonce="%s", algorithm=MD5`, d.realm, d.issue()))
+	w.WriteHeader(http.StatusUnauthorized)
+}
+
+func (d *DigestServer) issue() string {
+	nonce := randomHex(16)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	now := d.now()
+	for n, at := range d.nonces {
+		if now.Sub(at) > nonceTTL {
+			delete(d.nonces, n)
+		}
+	}
+	d.nonces[nonce] = now
+	return nonce
+}
+
+// Verify reports whether c is a valid answer, with password, to a nonce this
+// server issued and that has not expired.
+func (d *DigestServer) Verify(c DigestCreds, method, password string) bool {
+	d.mu.Lock()
+	at, ok := d.nonces[c.Nonce]
+	d.mu.Unlock()
+	if !ok || d.now().Sub(at) > nonceTTL || c.Realm != d.realm {
+		return false
+	}
+	want := digestResponse(c, method, password)
+	return subtle.ConstantTimeCompare([]byte(want), []byte(strings.ToLower(c.Response))) == 1
+}
+
+// digestResponse computes the response for c; qop=auth per RFC 2617, or the
+// RFC 2069 form when the client sent no qop.
+func digestResponse(c DigestCreds, method, password string) string {
+	ha1 := md5Hex(c.Username + ":" + c.Realm + ":" + password)
+	ha2 := md5Hex(method + ":" + c.URI)
+	if c.QOP == "" {
+		return md5Hex(ha1 + ":" + c.Nonce + ":" + ha2)
+	}
+	return md5Hex(strings.Join([]string{ha1, c.Nonce, c.NC, c.CNonce, c.QOP, ha2}, ":"))
+}
+
+// ParseDigest reads a Digest Authorization header.
+func ParseDigest(h string) (DigestCreds, bool) {
+	if len(h) < len(digestScheme) || !strings.EqualFold(h[:len(digestScheme)], digestScheme) {
+		return DigestCreds{}, false
+	}
+	p := parseAuthParams(h[len(digestScheme):])
+	return DigestCreds{
+		Username: p["username"], Realm: p["realm"], Nonce: p["nonce"], URI: p["uri"],
+		Response: p["response"], QOP: p["qop"], NC: p["nc"], CNonce: p["cnonce"],
+	}, true
+}
+
+// parseAuthParams splits key=value pairs separated by commas, where a value
+// may be quoted and contain commas.
+func parseAuthParams(s string) map[string]string {
+	out := map[string]string{}
+	for s = strings.TrimSpace(s); s != ""; s = strings.TrimLeft(s, ", ") {
+		eq := strings.IndexByte(s, '=')
+		if eq < 0 {
+			break
+		}
+		key := strings.ToLower(strings.TrimSpace(s[:eq]))
+		value, rest := readAuthValue(s[eq+1:])
+		out[key] = value
+		s = rest
+	}
+	return out
+}
+
+func readAuthValue(s string) (value, rest string) {
+	s = strings.TrimLeft(s, " ")
+	if strings.HasPrefix(s, `"`) {
+		end := strings.IndexByte(s[1:], '"')
+		if end < 0 {
+			return s[1:], ""
+		}
+		return s[1 : end+1], s[end+2:]
+	}
+	if comma := strings.IndexByte(s, ','); comma >= 0 {
+		return strings.TrimSpace(s[:comma]), s[comma:]
+	}
+	return strings.TrimSpace(s), ""
+}
+
+func md5Hex(s string) string {
+	sum := md5.Sum([]byte(s))
+	return hex.EncodeToString(sum[:])
+}
+
+func randomHex(n int) string {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		panic(err) // crypto/rand does not fail on supported platforms
+	}
+	return hex.EncodeToString(b)
+}
