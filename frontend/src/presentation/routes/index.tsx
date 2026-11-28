@@ -45,6 +45,7 @@ const RouterDetailPage = lazy(() =>
 );
 
 const AcsDevicesPage = lazy(() => import("../pages/AcsDevicesPage"));
+const AcsDeviceDetailPage = lazy(() => import("../pages/AcsDeviceDetailPage"));
 
 export const router = createBrowserRouter([
   {
@@ -131,6 +132,20 @@ export const router = createBrowserRouter([
                 }
               >
                 <AcsDevicesPage />
+              </Suspense>
+            ),
+          },
+          {
+            path: "acs/:id",
+            element: (
+              <Suspense
+                fallback={
+                  <div style={{ padding: 24, textAlign: "center" }}>
+                    <Spin />
+                  </div>
+                }
+              >
+                <AcsDeviceDetailPage />
               </Suspense>
             ),
           },
