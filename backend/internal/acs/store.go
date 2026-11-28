@@ -27,8 +27,9 @@ const (
 	paramBatchSize = 500
 )
 
-// secretSuffixes mark parameters whose values are stored encrypted.
-var secretSuffixes = []string{"Password", "KeyPassphrase", "PreSharedKey", "WEPKey"}
+// secretSuffixes mark parameters whose values are stored encrypted. Matched
+// case-insensitively, since vendor extensions spell them as they like.
+var secretSuffixes = []string{"password", "passphrase", "presharedkey", "wepkey", "secret", "psk"}
 
 // ErrNoDevice is returned when no device matches.
 var ErrNoDevice = errors.New("acs: no such device")
@@ -147,7 +148,7 @@ func hasEvent(events []string, code string) bool {
 }
 
 func isSecret(path string) bool {
-	last := path[strings.LastIndexByte(path, '.')+1:]
+	last := strings.ToLower(path[strings.LastIndexByte(path, '.')+1:])
 	for _, suffix := range secretSuffixes {
 		if strings.HasSuffix(last, suffix) {
 			return true

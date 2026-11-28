@@ -227,3 +227,27 @@ func TestPurgeEvents(t *testing.T) {
 	s.DB.Model(&models.ACSEvent{}).Count(&left)
 	assert.EqualValues(t, 1, left)
 }
+
+func TestIsSecret(t *testing.T) {
+	secret := []string{
+		"InternetGatewayDevice.ManagementServer.Password",
+		"Device.WiFi.AccessPoint.1.Security.KeyPassphrase",
+		"Device.WiFi.AccessPoint.1.Security.SAEPassphrase",
+		"Device.WiFi.AccessPoint.1.Security.PreSharedKey",
+		"Device.WiFi.AccessPoint.1.Security.RadiusSecret",
+		"InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.WEPKey.1.WEPKey",
+		"InternetGatewayDevice.X_ZTE-COM_WLAN.1.X_ZTE-COM_PSK",
+		"InternetGatewayDevice.WANDevice.1.X_HSGQ_pppPassword",
+	}
+	for _, p := range secret {
+		assert.True(t, isSecret(p), p)
+	}
+	plain := []string{
+		"InternetGatewayDevice.ManagementServer.ParameterKey",
+		"InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID",
+		"Device.WiFi.AccessPoint.1.Security.ModeEnabled",
+	}
+	for _, p := range plain {
+		assert.False(t, isSecret(p), p)
+	}
+}
