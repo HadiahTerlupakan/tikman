@@ -96,6 +96,9 @@ go test -v -run TestFunctionName ./internal/services/
   same key and ONT (an OLT re-push), when it is given a new one. Tasks are rows in `acs_tasks`; publishing a
   device id on Redis `acs:wake` sends it a Connection Request, only to an IP
   inside the allowed CIDRs. Sessions live in memory: run one instance.
+  The ACS pages live at `/acs` in the api and frontend; their summon, refresh
+  and reboot queue `acs_tasks` rows and publish on `acs:wake`, so the api never
+  speaks CWMP itself.
 
 **CI workflow:** `.github/workflows/ci.yml`
 - Backend: tests, race detector, coverage, `go vet`, `gofmt`, `go mod verify`, and API/worker builds

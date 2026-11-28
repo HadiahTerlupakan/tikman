@@ -182,8 +182,9 @@ unlinked but usable, and is listed under "Belum terhubung ke ONT".
   lock; a task failed in a session waits for the next one.
 - Body limit 4 MB (a full GetParameterValues of a TR-098 tree can pass 2 MB).
 - No `cmd/cpesim`: the fake CPE lives in the tests.
-- No UI: tasks are inserted with SQL and woken with
-  `redis-cli PUBLISH acs:wake <device id>` until Phase 2.
+- Summon, refresh and reboot have a UI since Phase 2a (`/acs` and
+  `/acs/:id`); set WiFi, set PPPoE and factory reset still have none, and are
+  inserted with SQL and woken with `redis-cli PUBLISH acs:wake <device id>`.
 - Bootstrap admits any serial, GenieACS-style (2026-11-29: the HSGQ KRY OLT
   was not in TikMan, and requiring it first blocked the cutover; the source
   allowlist and the isolated TR-069 VLAN gate who can reach acsd). A known
