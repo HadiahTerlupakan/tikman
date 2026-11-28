@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -204,9 +205,21 @@ func newProvisioningHandlers(cfg *config.Config, db *gorm.DB, logger *zap.Logger
 // newACSHandler wires the ACS pages. Waking a device is a publish acsd
 // listens for; the api itself never speaks CWMP.
 func newACSHandler(cfg *config.Config, db *gorm.DB, logger *zap.Logger, auditService *services.AuditService, redisClient *redis.Client) *ACSHandler {
-	wake := func(ctx context.Context, id uuid.UUID) error {
-		return redisClient.Publish(ctx, acs.WakeChannel, id.String()).Err()
-	}
 	store := &acs.Store{DB: db, Key: cfg.EncryptionKey}
-	return NewACSHandler(services.NewACSDeviceService(db, store, wake, auditService, logger))
+	return NewACSHandler(services.NewACSDeviceService(db, store, acsWake(redisClient), auditService, logger))
+}
+
+// errACSNotListening is a wake no acsd received: the task waits for an inform.
+var errACSNotListening = errors.New("acsd is not subscribed to " + acs.WakeChannel)
+
+// acsWake publishes a device id for acsd. A publish nobody receives is not a
+// wake, so a stopped acsd reports woken: false instead of "ONT dipanggil".
+func acsWake(redisClient *redis.Client) func(ctx context.Context, id uuid.UUID) error {
+	return func(ctx context.Context, id uuid.UUID) error {
+		n, err := redisClient.Publish(ctx, acs.WakeChannel, id.String()).Result()
+		if err == nil && n == 0 {
+			err = errACSNotListening
+		}
+		return err
+	}
 }

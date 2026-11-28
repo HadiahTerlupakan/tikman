@@ -97,12 +97,12 @@ func (s *ACSDeviceService) List() ([]ACSDeviceRow, error) {
 	if len(devices) == 0 {
 		return rows, nil
 	}
-	ids := make([]uuid.UUID, len(devices))
-	for i, d := range devices {
-		ids[i] = d.ID
-	}
+	// No device_id filter: List reads every device anyway, and binding one id
+	// per device would hit the driver's parameter limit as the fleet grows.
+	// shortcut: a sequential scan of acs_parameters; add a partial index on
+	// these two LIKEs when /acs gets slow with hundreds of CPEs on acsd.
 	var params []models.ACSParameter
-	if err := s.db.Where("device_id IN ? AND secret = ? AND (path LIKE ? OR path LIKE ?)", ids, false,
+	if err := s.db.Select("device_id, path, value").Where("secret = ? AND (path LIKE ? OR path LIKE ?)", false,
 		"%.WANPPPConnection.%.Username", "%WANPONInterfaceConfig.RXPower").Find(&params).Error; err != nil {
 		return nil, err
 	}

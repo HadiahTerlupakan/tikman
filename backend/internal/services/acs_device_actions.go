@@ -45,8 +45,9 @@ type ACSActionResult struct {
 	Woken bool            `json:"woken"`
 }
 
-// Act queues the action's task, unless one of that kind is already queued,
-// in which case that one is returned: a double-clicked reboot reboots once.
+// Act queues the action's task, unless one of that kind is already queued or
+// sent, in which case that one is returned: a double-clicked reboot, or one
+// clicked again while the CPE reboots, reboots once.
 func (s *ACSDeviceService) Act(ctx context.Context, id uuid.UUID, action ACSAction, actor uuid.UUID) (*ACSActionResult, error) {
 	kind, ok := acsActionTasks[action]
 	if !ok {
@@ -85,11 +86,12 @@ func (s *ACSDeviceService) Act(ctx context.Context, id uuid.UUID, action ACSActi
 }
 
 func queueOnce(tx *gorm.DB, id uuid.UUID, kind models.ACSTaskKind, actor uuid.UUID) (*models.ACSTask, error) {
-	var queued models.ACSTask
-	err := tx.Omit("payload").Where("device_id = ? AND kind = ? AND status = ?", id, kind, models.ACSTaskQueued).
-		Order("created_at").First(&queued).Error
+	var pending models.ACSTask
+	err := tx.Omit("payload").Where("device_id = ? AND kind = ? AND status IN ?", id, kind,
+		[]models.ACSTaskStatus{models.ACSTaskQueued, models.ACSTaskSent}).
+		Order("created_at").First(&pending).Error
 	if err == nil {
-		return &queued, nil
+		return &pending, nil
 	}
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err

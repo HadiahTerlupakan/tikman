@@ -82,6 +82,20 @@ func TestAct_DuplicateRebootReturnsQueuedTask(t *testing.T) {
 	assert.Equal(t, tasks[0].ID, second.Task.ID)
 }
 
+// A reboot acsd has already sent is still in flight: a second click while the
+// CPE reboots must not drop the customer twice.
+func TestAct_RebootAlreadySentIsNotQueuedAgain(t *testing.T) {
+	svc, db, _ := newACSTestService(t)
+	d := seedACSDevice(t, db, "TEST00000016", time.Minute, models.ACSStateActive)
+	sent := models.ACSTask{DeviceID: d.ID, Kind: models.ACSTaskReboot, Status: models.ACSTaskSent}
+	require.NoError(t, db.Create(&sent).Error)
+
+	res, err := svc.Act(context.Background(), d.ID, ACSActionReboot, uuid.New())
+	require.NoError(t, err)
+	assert.Equal(t, sent.ID, res.Task.ID)
+	assert.Len(t, acsTasks(t, db, d.ID), 1)
+}
+
 func TestAct_WakeFailureStillQueues(t *testing.T) {
 	svc, db, w := newACSTestService(t)
 	w.err = errors.New("redis: connection refused")
