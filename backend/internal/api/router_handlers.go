@@ -1,11 +1,14 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"time"
 
 	firebase "firebase.google.com/go/v4"
+	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
+	"github.com/tikman/olt-provisioning/internal/acs"
 	"github.com/tikman/olt-provisioning/internal/auth"
 	"github.com/tikman/olt-provisioning/internal/config"
 	"github.com/tikman/olt-provisioning/internal/connectivity"
@@ -48,6 +51,7 @@ type handlers struct {
 	portAlertHandler       *PortAlertHandler
 	switchHandler          *SwitchHandler
 	switchReadsHandler     *SwitchReadsHandler
+	acsHandler             *ACSHandler
 }
 
 // newHandlers builds the services and handlers one API process needs, and
@@ -108,6 +112,7 @@ func newHandlers(cfg *config.Config, db *gorm.DB, authStore *auth.Store, logger 
 		switchHandler:      NewSwitchHandler(switchService, auditService),
 		switchReadsHandler: NewSwitchReadsHandler(switchService, services.NewSwitchQueryService(db),
 			services.NewSwitchPollJobService(db), services.NewSwitchProber(), auditService),
+		acsHandler: newACSHandler(cfg, db, logger, auditService, cs.redis),
 	}, cs.notifier, cs.listener, graphReportScheduler
 }
 
@@ -194,4 +199,14 @@ func newProvisioningHandlers(cfg *config.Config, db *gorm.DB, logger *zap.Logger
 	zteProvisionHandler := NewZTEProvisionHandler(zteProvisioner, provisionJobService)
 
 	return provisionHandler, zteProvisionHandler
+}
+
+// newACSHandler wires the ACS pages. Waking a device is a publish acsd
+// listens for; the api itself never speaks CWMP.
+func newACSHandler(cfg *config.Config, db *gorm.DB, logger *zap.Logger, auditService *services.AuditService, redisClient *redis.Client) *ACSHandler {
+	wake := func(ctx context.Context, id uuid.UUID) error {
+		return redisClient.Publish(ctx, acs.WakeChannel, id.String()).Err()
+	}
+	store := &acs.Store{DB: db, Key: cfg.EncryptionKey}
+	return NewACSHandler(services.NewACSDeviceService(db, store, wake, auditService, logger))
 }
