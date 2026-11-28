@@ -160,8 +160,9 @@ func (s *ACSDeviceService) Parameters(id uuid.UUID, prefix string) ([]models.ACS
 		return nil, err
 	}
 	for i := range params {
-		if params[i].Secret {
-			params[i].Value = ""
+		// By name too: a row stored before the classifier knew it says false.
+		if params[i].Secret || acs.IsSecret(params[i].Path) {
+			params[i].Value, params[i].Secret = "", true
 		}
 	}
 	return params, nil

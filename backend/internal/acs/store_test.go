@@ -238,17 +238,20 @@ func TestIsSecret(t *testing.T) {
 		"InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.WEPKey.1.WEPKey",
 		"InternetGatewayDevice.X_ZTE-COM_WLAN.1.X_ZTE-COM_PSK",
 		"InternetGatewayDevice.WANDevice.1.X_HSGQ_pppPassword",
+		// A ZTE F609 stores its WPA-Enterprise RADIUS shared secret here.
+		"InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.X_ZTE-COM_RadiusKey",
 	}
 	for _, p := range secret {
-		assert.True(t, isSecret(p), p)
+		assert.True(t, IsSecret(p), p)
 	}
 	plain := []string{
 		"InternetGatewayDevice.ManagementServer.ParameterKey",
 		"InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID",
 		"Device.WiFi.AccessPoint.1.Security.ModeEnabled",
+		"InternetGatewayDevice.Services.VoiceService.1.VoiceProfile.1.X_00D0D0_H248.X_00D0D0_InitPublicKey",
 	}
 	for _, p := range plain {
-		assert.False(t, isSecret(p), p)
+		assert.False(t, IsSecret(p), p)
 	}
 }
 

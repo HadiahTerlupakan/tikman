@@ -29,7 +29,7 @@ const (
 
 // secretSuffixes mark parameters whose values are stored encrypted. Matched
 // case-insensitively, since vendor extensions spell them as they like.
-var secretSuffixes = []string{"password", "passphrase", "presharedkey", "wepkey", "secret", "psk"}
+var secretSuffixes = []string{"password", "passphrase", "presharedkey", "wepkey", "radiuskey", "secret", "psk"}
 
 // ErrNoDevice is returned when no device matches.
 var ErrNoDevice = errors.New("acs: no such device")
@@ -168,7 +168,8 @@ func hasEvent(events []string, code string) bool {
 	return false
 }
 
-func isSecret(path string) bool {
+// IsSecret reports whether a parameter path names a value stored encrypted.
+func IsSecret(path string) bool {
 	last := strings.ToLower(path[strings.LastIndexByte(path, '.')+1:])
 	for _, suffix := range secretSuffixes {
 		if strings.HasSuffix(last, suffix) {
@@ -210,7 +211,7 @@ func (s *Store) SaveValues(deviceID uuid.UUID, ps []ParamValue) error {
 	}
 	rows := make([]models.ACSParameter, 0, len(ps))
 	for _, p := range ps {
-		row := models.ACSParameter{DeviceID: deviceID, Path: p.Name, Value: p.Value, Type: p.Type, Secret: isSecret(p.Name), UpdatedAt: time.Now()}
+		row := models.ACSParameter{DeviceID: deviceID, Path: p.Name, Value: p.Value, Type: p.Type, Secret: IsSecret(p.Name), UpdatedAt: time.Now()}
 		if row.Secret && row.Value != "" {
 			enc, err := utils.Encrypt(row.Value, s.Key)
 			if err != nil {
@@ -236,7 +237,7 @@ func (s *Store) SaveNames(deviceID uuid.UUID, ps []ParamInfo) error {
 	rows := make([]models.ACSParameter, 0, len(ps))
 	for _, p := range ps {
 		writable := p.Writable
-		rows = append(rows, models.ACSParameter{DeviceID: deviceID, Path: p.Name, Writable: &writable, Secret: isSecret(p.Name), UpdatedAt: time.Now()})
+		rows = append(rows, models.ACSParameter{DeviceID: deviceID, Path: p.Name, Writable: &writable, Secret: IsSecret(p.Name), UpdatedAt: time.Now()})
 	}
 	upsert := clause.OnConflict{
 		Columns:   []clause.Column{{Name: "device_id"}, {Name: "path"}},

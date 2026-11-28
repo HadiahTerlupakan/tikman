@@ -155,3 +155,18 @@ func TestParameters_PrefixFilters(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, got, 2000)
 }
+
+// A row stored before the classifier knew its name says secret = false; the
+// read side must still not hand its value to a viewer.
+func TestParameters_SecretByNameEvenIfStoredPlain(t *testing.T) {
+	svc, db, _ := newACSTestService(t)
+	d := seedACSDevice(t, db, "TEST00000006", time.Minute, models.ACSStateActive)
+	path := igdLAN + "WLANConfiguration.1.X_ZTE-COM_RadiusKey"
+	seedACSParams(t, db, d.ID, acsParams(path, "radius-rahasia"))
+
+	ps, err := svc.Parameters(d.ID, igdLAN)
+	require.NoError(t, err)
+	require.Len(t, ps, 1)
+	assert.True(t, ps[0].Secret)
+	assert.Empty(t, ps[0].Value)
+}
