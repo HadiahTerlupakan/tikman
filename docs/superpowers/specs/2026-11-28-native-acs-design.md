@@ -138,8 +138,10 @@ unlinked but usable, and is listed under "Belum terhubung ke ONT".
      `ManagementServer.Username/Password` and
      `ConnectionRequestUsername/Password`, and from then on refuses the
      bootstrap credential for that device.
-   - Unknown serials are stored `quarantined`: no tasks run, and an admin
-     approves or deletes them.
+   - Unknown serials are admitted and linked to their ONT once it is in
+     `onts` (changed 2026-11-29, see Phase 1 as built). A second device
+     claiming an ONT another device holds is stored `quarantined`: no tasks
+     run, and an admin approves or deletes it.
 3. **ACS → CPE (Connection Request).** Digest with the device's own
    credential. The CR URL host must be inside the configured
    `ACS_CR_ALLOWED_CIDRS`, so no SSRF via a forged Inform.
@@ -182,9 +184,11 @@ unlinked but usable, and is listed under "Belum terhubung ke ONT".
 - No `cmd/cpesim`: the fake CPE lives in the tests.
 - No UI: tasks are inserted with SQL and woken with
   `redis-cli PUBLISH acs:wake <device id>` until Phase 2.
-- Bootstrap admits an exact serial only, and only for an ONT no other device
-  holds; whoever presents the bootstrap secret with that serial first wins,
-  later claimants are quarantined. Per-ONT bootstrap secrets would close that.
+- Bootstrap admits any serial, GenieACS-style (2026-11-29: the HSGQ KRY OLT
+  was not in TikMan, and requiring it first blocked the cutover; the source
+  allowlist and the isolated TR-069 VLAN gate who can reach acsd). A known
+  ONT stays with the first device that claimed it; later claimants are
+  quarantined. Per-ONT bootstrap secrets would close that.
 - Connection Request targets are not tied to the Inform's source address:
   behind Cariu's NAT the ACS sees the router, not the ONT. The CIDR allowlist
   is the guard.

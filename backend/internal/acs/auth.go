@@ -10,9 +10,8 @@ import (
 )
 
 // BootstrapAuth admits a CPE with the shared bootstrap credential only until
-// it has its own, and only when it is one of ours: its serial is an ONT
-// TikMan knows, or an admin has approved it. After that only its own
-// credential, for its own DeviceKey, opens a session.
+// it has its own, and never for an ONT another device already holds. After
+// that only its own credential, for its own DeviceKey, opens a session.
 type BootstrapAuth struct {
 	Store              *Store
 	Digest             *DigestServer
@@ -88,16 +87,18 @@ func (b *BootstrapAuth) admitBootstrap(in *Inform, ip string) AuthResult {
 	if d != nil && !hasCreds && d.State == models.ACSStateActive {
 		return AuthOK
 	}
-	// Only an exact serial admits, and only for an ONT no other device has
-	// claimed: a CPE holding the bootstrap secret cannot take over an ONT by
-	// presenting its serial under another OUI or product class.
+	// A serial TikMan does not know yet is admitted, like GenieACS does: the
+	// source allowlist and the bootstrap secret already gate who gets here,
+	// and the device links to its ONT once its OLT is added. A known ONT stays
+	// with the first device that claimed it: a CPE holding the bootstrap
+	// secret cannot take it over under another OUI or product class.
 	ontID, err := ExactONT(b.Store.DB, in.DeviceID.SerialNumber)
 	if err != nil {
 		return AuthRefused
 	}
-	if ontID == nil || b.ontClaimed(*ontID, DeviceKey(in.DeviceID)) {
-		// Only a new CPE is recorded, for an admin to see and approve: an Inform
-		// that proved only the shared secret never rewrites a known device.
+	if ontID != nil && b.ontClaimed(*ontID, DeviceKey(in.DeviceID)) {
+		// Recorded for an admin to see: an Inform that proved only the shared
+		// secret never rewrites a known device.
 		if d == nil {
 			_, _, _ = b.Store.UpsertFromInform(in, ip)
 		}
@@ -107,16 +108,16 @@ func (b *BootstrapAuth) admitBootstrap(in *Inform, ip string) AuthResult {
 		return AuthOK
 	}
 	// Back on bootstrap after having its own credential: the OLT pushed its
-	// TR-069 profile again, or the CPE was reset. Same device, same ONT, so
-	// it gets a new credential instead of being locked out for good.
-	if d.ONTID == nil || *d.ONTID != *ontID || b.Store.ResetCredentials(d.ID) != nil {
+	// TR-069 profile again, or the CPE was reset. It gets a new credential
+	// instead of being locked out for good, unless its serial now names an ONT
+	// other than the one it is linked to.
+	if (ontID != nil && d.ONTID != nil && *d.ONTID != *ontID) || b.Store.ResetCredentials(d.ID) != nil {
 		return AuthRefused
 	}
 	return AuthOK
 }
 
 func (b *BootstrapAuth) ontClaimed(ontID uuid.UUID, key string) bool {
-	var n int64
-	err := b.Store.DB.Model(&models.ACSDevice{}).Where("ont_id = ? AND device_key <> ?", ontID, key).Count(&n).Error
-	return err != nil || n > 0
+	held, err := b.Store.ONTHeld(ontID, key)
+	return err != nil || held
 }

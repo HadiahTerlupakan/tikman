@@ -88,8 +88,9 @@ go test -v -run TestFunctionName ./internal/services/
   `ACS_BOOTSTRAP_USERNAME`/`ACS_BOOTSTRAP_PASSWORD` (≥12 chars),
   `ACS_SOURCE_CIDRS` (where CPEs inform from; behind a NAT, the NAT's public
   address) and `ACS_CR_ALLOWED_CIDRS`. A CPE first informs with the bootstrap credential,
-  which is accepted only for an exact serial of an ONT in `onts` that no
-  other device holds (anything else is stored `quarantined`); acsd then sets
+  which is accepted for any serial (like GenieACS; the device links to its
+  ONT once that ONT is in `onts`) but never for an ONT another device already
+  holds (that claimant is stored `quarantined`); acsd then sets
   its own CWMP and Connection Request credentials and refuses the bootstrap
   credential for it from then on, unless it comes back on bootstrap with the
   same key and ONT (an OLT re-push), when it is given a new one. Tasks are rows in `acs_tasks`; publishing a

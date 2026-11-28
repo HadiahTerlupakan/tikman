@@ -102,24 +102,40 @@ func TestDeviceCreds_OpenSession(t *testing.T) {
 	assert.Empty(t, cpe.run(t, informXML(testSerial, "2 PERIODIC")))
 }
 
-func TestBootstrap_UnknownSerialQuarantined(t *testing.T) {
+func TestBootstrap_UnknownSerialAdmitted(t *testing.T) {
 	s := testStore(t)
-	assert.Equal(t, http.StatusUnauthorized, statusOfInform(t, bootstrapCPE(t, authServer(t, s)), testSerial))
+	set := rotate(t, s, authServer(t, s))
 
 	d, err := s.DeviceByKey("001122-HG6143D-" + testSerial)
-	require.NoError(t, err, "an unknown CPE is recorded for an admin to see")
-	assert.Equal(t, models.ACSStateQuarantined, d.State)
-	var tasks int64
-	s.DB.Model(&models.ACSTask{}).Count(&tasks)
-	assert.Zero(t, tasks)
+	require.NoError(t, err)
+	assert.Equal(t, models.ACSStateActive, d.State, "an ONT whose OLT is not in TikMan yet is still managed")
+	assert.Nil(t, d.ONTID)
+	assert.Equal(t, set["InternetGatewayDevice.ManagementServer.Username"], d.CWMPUsername)
 }
 
-func TestBootstrap_ApprovedQuarantinedDevice(t *testing.T) {
+func TestBootstrap_UnknownSerialLinkedOnceONTExists(t *testing.T) {
 	s := testStore(t)
 	server := authServer(t, s)
-	require.Equal(t, http.StatusUnauthorized, statusOfInform(t, bootstrapCPE(t, server), testSerial))
-	require.NoError(t, s.DB.Model(&models.ACSDevice{}).Where("serial_number = ?", testSerial).Update("state", models.ACSStateActive).Error)
-	assert.Equal(t, http.StatusOK, statusOfInform(t, bootstrapCPE(t, server), testSerial))
+	set := rotate(t, s, server)
+	addONT(t, s.DB, 1, testSerial)
+
+	cpe := newFakeCPE(t, server, true)
+	ms := "InternetGatewayDevice.ManagementServer."
+	cpe.user, cpe.pass = set[ms+"Username"], set[ms+"Password"]
+	cpe.run(t, informXML(testSerial, "2 PERIODIC"))
+
+	d, err := s.DeviceByKey("001122-HG6143D-" + testSerial)
+	require.NoError(t, err)
+	assert.NotNil(t, d.ONTID, "the device is linked on its first Inform after the OLT is added")
+}
+
+func TestBootstrap_UnlinkedDeviceReadmittedAfterOLTReset(t *testing.T) {
+	s := testStore(t)
+	server := authServer(t, s)
+	old := rotate(t, s, server)
+	again := rotate(t, s, server)
+	ms := "InternetGatewayDevice.ManagementServer."
+	assert.NotEqual(t, old[ms+"Password"], again[ms+"Password"], "a fresh credential is issued")
 }
 
 func TestBootstrap_ReadmittedAfterOLTReset(t *testing.T) {
@@ -278,13 +294,6 @@ func TestOnInform_NeverRefreshedGetsRefresh(t *testing.T) {
 	assert.True(t, queued, "only the Inform's own parameters are stored")
 }
 
-func TestBootstrap_SuffixMatchNotEnough(t *testing.T) {
-	s := testStore(t)
-	addONT(t, s.DB, 1, "HSGQ"+"12345678")
-	assert.Equal(t, http.StatusUnauthorized, statusOfInform(t, bootstrapCPE(t, authServer(t, s)), "12345678"),
-		"a suffix match links for display but does not admit a bootstrap")
-}
-
 func TestBootstrap_SecondDeviceForSameONTRefused(t *testing.T) {
 	s := testStore(t)
 	addONT(t, s.DB, 1, testSerial)
@@ -298,12 +307,18 @@ func TestBootstrap_SecondDeviceForSameONTRefused(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode, "the ONT already has a device")
 }
 
-func TestQuarantineRefusalsDoNotBanTheNAT(t *testing.T) {
+func TestRefusalsDoNotBanTheNAT(t *testing.T) {
 	s := testStore(t)
+	addONT(t, s.DB, 1, testSerial)
 	server := authServer(t, s)
 	server.Limiter = NewAuthLimiter(3, time.Minute, time.Minute)
+	rotate(t, s, server)
 	for i := 0; i < 5; i++ {
-		require.Equal(t, http.StatusUnauthorized, statusOfInform(t, bootstrapCPE(t, server), "HSGQ0000000"+strconv.Itoa(i)))
+		impostor := bootstrapCPE(t, server)
+		other := strings.Replace(informXML(testSerial), "<OUI>001122</OUI>", "<OUI>FFFF0"+strconv.Itoa(i)+"</OUI>", 1)
+		resp := impostor.post(t, other)
+		resp.Body.Close()
+		require.Equal(t, http.StatusUnauthorized, resp.StatusCode)
 	}
 	assert.False(t, server.Limiter.Blocked("127.0.0.1"), "a CPE with the right secret is not a password guess")
 }
@@ -345,15 +360,46 @@ func TestReusedNonceCountIsRechallenged(t *testing.T) {
 func TestBootstrap_RefusalLeavesExistingDeviceUntouched(t *testing.T) {
 	s := testStore(t)
 	addONT(t, s.DB, 1, testSerial)
+	other := addONT(t, s.DB, 2, "HSGQ"+"99999999")
 	server := authServer(t, s)
 	rotate(t, s, server)
 	const crURL = "http://10.12.8.20:7547/cr"
 	key := "001122-HG6143D-" + testSerial
-	require.NoError(t, s.DB.Model(&models.ACSDevice{}).Where("device_key = ?", key).Updates(map[string]any{"cr_url": crURL, "ont_id": nil}).Error)
-	require.NoError(t, s.DB.Where("serial_number = ?", testSerial).Delete(&models.ONT{}).Error)
+	// Linked to another ONT than its serial names: a bootstrap must not reset it.
+	require.NoError(t, s.DB.Model(&models.ACSDevice{}).Where("device_key = ?", key).Updates(map[string]any{"cr_url": crURL, "ont_id": other}).Error)
 
 	assert.Equal(t, http.StatusUnauthorized, statusOfInform(t, bootstrapCPE(t, server), testSerial))
 	d, err := s.DeviceByKey(key)
 	require.NoError(t, err)
 	assert.Equal(t, crURL, d.CRURL, "a refused bootstrap Inform must not repoint the Connection Request")
+	assert.NotEmpty(t, d.CWMPUsername, "nor reset its credential")
+}
+
+func TestBootstrap_RefusedClaimantDoesNotLockOutOwner(t *testing.T) {
+	s := testStore(t)
+	addONT(t, s.DB, 1, testSerial)
+	server := authServer(t, s)
+	rotate(t, s, server)
+
+	impostor := bootstrapCPE(t, server)
+	resp := impostor.post(t, strings.Replace(informXML(testSerial), "<OUI>001122</OUI>", "<OUI>FFFFFF</OUI>", 1))
+	resp.Body.Close()
+	require.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+	d, err := s.DeviceByKey("FFFFFF-HG6143D-" + testSerial)
+	require.NoError(t, err)
+	assert.Nil(t, d.ONTID, "a refused claimant is recorded without the ONT")
+
+	rotate(t, s, server) // the owner comes back on bootstrap after an OLT re-push
+}
+
+func TestLink_SuffixDoesNotTakeAHeldONT(t *testing.T) {
+	s := testStore(t)
+	addONT(t, s.DB, 1, testSerial)
+	server := authServer(t, s)
+	rotate(t, s, server)
+
+	assert.Equal(t, http.StatusOK, statusOfInform(t, bootstrapCPE(t, server), "12345678"))
+	d, err := s.DeviceByKey("001122-HG6143D-12345678")
+	require.NoError(t, err)
+	assert.Nil(t, d.ONTID, "the ONT already belongs to the device with its exact serial")
 }

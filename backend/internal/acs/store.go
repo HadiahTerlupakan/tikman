@@ -124,8 +124,24 @@ func (s *Store) applyInform(d *models.ACSDevice, in *Inform, remoteIP string) er
 		return nil
 	}
 	ontID, err := LinkONT(s.DB, d.SerialNumber)
+	if err != nil || ontID == nil {
+		return err
+	}
+	// An ONT another device holds stays with it: linking a refused claimant,
+	// or a bare-suffix serial, would lock the owner out of its next bootstrap.
+	held, err := s.ONTHeld(*ontID, d.DeviceKey)
+	if err != nil || held {
+		return err
+	}
 	d.ONTID = ontID
-	return err
+	return nil
+}
+
+// ONTHeld reports whether a device other than key is linked to the ONT.
+func (s *Store) ONTHeld(ontID uuid.UUID, key string) (bool, error) {
+	var n int64
+	err := s.DB.Model(&models.ACSDevice{}).Where("ont_id = ? AND device_key <> ?", ontID, key).Count(&n).Error
+	return n > 0, err
 }
 
 func applyInformParam(d *models.ACSDevice, p ParamValue) {
