@@ -39,9 +39,9 @@ func (s *Store) HasQueued(deviceID uuid.UUID, kind models.ACSTaskKind) (bool, er
 	return n > 0, err
 }
 
-// NextTask claims the device's oldest queued task, after expiring stale ones.
-// nil means nothing is queued.
-func (s *Store) NextTask(deviceID uuid.UUID) (*models.ACSTask, error) {
+// NextTask claims the device's oldest queued task, after expiring stale ones,
+// leaving out the tasks in skip. nil means nothing is queued.
+func (s *Store) NextTask(deviceID uuid.UUID, skip ...uuid.UUID) (*models.ACSTask, error) {
 	var claimed *models.ACSTask
 	err := s.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Model(&models.ACSTask{}).
@@ -50,7 +50,11 @@ func (s *Store) NextTask(deviceID uuid.UUID) (*models.ACSTask, error) {
 			return err
 		}
 		var task models.ACSTask
-		err := tx.Where("device_id = ? AND status = ?", deviceID, models.ACSTaskQueued).Order("created_at").First(&task).Error
+		q := tx.Where("device_id = ? AND status = ?", deviceID, models.ACSTaskQueued)
+		if len(skip) > 0 {
+			q = q.Where("id NOT IN ?", skip)
+		}
+		err := q.Order("created_at").First(&task).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil
 		}
