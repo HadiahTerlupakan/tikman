@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/tikman/olt-provisioning/internal/models"
 	"go.uber.org/zap"
 )
 
@@ -46,6 +47,8 @@ type Server struct {
 	Limiter *AuthLimiter
 	Auth    Authenticator
 	Logger  *zap.Logger
+	// OnInform, when set, queues what a device needs after each Inform.
+	OnInform func(*Store, *models.ACSDevice, *Inform) error
 
 	mu       sync.Mutex
 	byID     map[string]*session
@@ -119,6 +122,11 @@ func (s *Server) handleInform(w http.ResponseWriter, r *http.Request, env *Envel
 		s.Logger.Error("Storing inform", zap.String("device", DeviceKey(in.DeviceID)), zap.Error(err))
 		w.WriteHeader(http.StatusInternalServerError)
 		return
+	}
+	if s.OnInform != nil {
+		if err := s.OnInform(s.Store, d, in); err != nil {
+			s.Logger.Error("Queueing provisioning", zap.String("device", d.DeviceKey), zap.Error(err))
+		}
 	}
 	sess := s.open(d.ID, r.RemoteAddr, env.NS)
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: sess.id, HttpOnly: true, Path: "/"})

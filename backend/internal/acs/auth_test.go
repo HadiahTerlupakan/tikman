@@ -1,0 +1,213 @@
+package acs
+
+import (
+	"net/http"
+	"regexp"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/tikman/olt-provisioning/internal/models"
+)
+
+const (
+	bootUser = "bootstrap"
+	bootPass = "boot-secret"
+)
+
+func authServer(t *testing.T, s *Store) *Server {
+	t.Helper()
+	server := newServer(t, s)
+	server.Auth = &BootstrapAuth{Store: s, Digest: server.Digest, Username: bootUser, Password: bootPass}
+	server.OnInform = OnInform
+	return server
+}
+
+func bootstrapCPE(t *testing.T, server *Server) *fakeCPE {
+	t.Helper()
+	cpe := newFakeCPE(t, server, true)
+	cpe.user, cpe.pass = bootUser, bootPass
+	return cpe
+}
+
+var spvValue = regexp.MustCompile(`<Name>([^<]+)</Name><Value xsi:type="[^"]+">([^<]*)</Value>`)
+
+// rotate runs a bootstrap session for a known serial and returns the values
+// the ACS set on the CPE.
+func rotate(t *testing.T, s *Store, server *Server) map[string]string {
+	t.Helper()
+	set := map[string]string{}
+	cpe := bootstrapCPE(t, server)
+	cpe.script = func(req acsRequest) string {
+		if req.Name == "SetParameterValues" {
+			for _, m := range spvValue.FindAllStringSubmatch(req.Inner, -1) {
+				set[m[1]] = m[2]
+			}
+		}
+		return ""
+	}
+	sent := cpe.run(t, informXML(testSerial, "0 BOOTSTRAP", "1 BOOT"))
+	assert.Equal(t, []string{"SetParameterValues", "GetParameterNames", "GetParameterValues"}, sent)
+	return set
+}
+
+func statusOfInform(t *testing.T, cpe *fakeCPE, serial string) int {
+	t.Helper()
+	resp := cpe.post(t, informXML(serial))
+	resp.Body.Close()
+	return resp.StatusCode
+}
+
+func TestBootstrap_KnownSerialRotates(t *testing.T) {
+	s := testStore(t)
+	addONT(t, s.DB, 1, testSerial)
+	set := rotate(t, s, authServer(t, s))
+
+	ms := "InternetGatewayDevice.ManagementServer."
+	assert.Equal(t, "300", set[ms+"PeriodicInformInterval"])
+	assert.Equal(t, "true", set[ms+"PeriodicInformEnable"])
+	assert.Regexp(t, `^acs-`+testSerial, set[ms+"Username"])
+	assert.Regexp(t, `^cr-`+testSerial, set[ms+"ConnectionRequestUsername"])
+	assert.GreaterOrEqual(t, len(set[ms+"Password"]), 32)
+	assert.NotEqual(t, set[ms+"Password"], set[ms+"ConnectionRequestPassword"])
+
+	d, err := s.DeviceByKey("001122-HG6143D-" + testSerial)
+	require.NoError(t, err)
+	assert.Equal(t, models.ACSStateActive, d.State)
+	assert.Equal(t, set[ms+"Username"], d.CWMPUsername)
+	pw, err := s.DevicePassword(d)
+	require.NoError(t, err)
+	assert.Equal(t, set[ms+"Password"], pw)
+	cr, err := s.CRPassword(d)
+	require.NoError(t, err)
+	assert.Equal(t, set[ms+"ConnectionRequestPassword"], cr)
+
+	var task models.ACSTask
+	require.NoError(t, s.DB.Where("kind = ?", models.ACSTaskRotateCredentials).First(&task).Error)
+	assert.NotContains(t, string(task.Payload), pw, "the queued password is not stored in clear")
+}
+
+func TestDeviceCreds_OpenSession(t *testing.T) {
+	s := testStore(t)
+	addONT(t, s.DB, 1, testSerial)
+	server := authServer(t, s)
+	set := rotate(t, s, server)
+
+	cpe := newFakeCPE(t, server, true)
+	ms := "InternetGatewayDevice.ManagementServer."
+	cpe.user, cpe.pass = set[ms+"Username"], set[ms+"Password"]
+	assert.Empty(t, cpe.run(t, informXML(testSerial, "2 PERIODIC")))
+}
+
+func TestBootstrap_UnknownSerialQuarantined(t *testing.T) {
+	s := testStore(t)
+	assert.Equal(t, http.StatusUnauthorized, statusOfInform(t, bootstrapCPE(t, authServer(t, s)), testSerial))
+
+	d, err := s.DeviceByKey("001122-HG6143D-" + testSerial)
+	require.NoError(t, err, "an unknown CPE is recorded for an admin to see")
+	assert.Equal(t, models.ACSStateQuarantined, d.State)
+	var tasks int64
+	s.DB.Model(&models.ACSTask{}).Count(&tasks)
+	assert.Zero(t, tasks)
+}
+
+func TestBootstrap_ApprovedQuarantinedDevice(t *testing.T) {
+	s := testStore(t)
+	server := authServer(t, s)
+	require.Equal(t, http.StatusUnauthorized, statusOfInform(t, bootstrapCPE(t, server), testSerial))
+	require.NoError(t, s.DB.Model(&models.ACSDevice{}).Where("serial_number = ?", testSerial).Update("state", models.ACSStateActive).Error)
+	assert.Equal(t, http.StatusOK, statusOfInform(t, bootstrapCPE(t, server), testSerial))
+}
+
+func TestBootstrap_RefusedAfterRotation(t *testing.T) {
+	s := testStore(t)
+	addONT(t, s.DB, 1, testSerial)
+	server := authServer(t, s)
+	rotate(t, s, server)
+	assert.Equal(t, http.StatusUnauthorized, statusOfInform(t, bootstrapCPE(t, server), testSerial))
+}
+
+func TestBootstrap_WrongPassword(t *testing.T) {
+	s := testStore(t)
+	addONT(t, s.DB, 1, testSerial)
+	cpe := bootstrapCPE(t, authServer(t, s))
+	cpe.pass = "guess"
+	assert.Equal(t, http.StatusUnauthorized, statusOfInform(t, cpe, testSerial))
+}
+
+func TestBootstrap_DisabledDevice(t *testing.T) {
+	s := testStore(t)
+	addONT(t, s.DB, 1, testSerial)
+	d, _, err := s.UpsertFromInform(hsgqInform(), "127.0.0.1")
+	require.NoError(t, err)
+	require.NoError(t, s.DB.Model(d).Update("state", models.ACSStateDisabled).Error)
+	assert.Equal(t, http.StatusUnauthorized, statusOfInform(t, bootstrapCPE(t, authServer(t, s)), testSerial))
+}
+
+func TestDeviceCreds_WrongDeviceKey(t *testing.T) {
+	s := testStore(t)
+	addONT(t, s.DB, 1, testSerial)
+	addONT(t, s.DB, 2, "HSGQ87654321")
+	server := authServer(t, s)
+	set := rotate(t, s, server)
+
+	cpe := newFakeCPE(t, server, true)
+	ms := "InternetGatewayDevice.ManagementServer."
+	cpe.user, cpe.pass = set[ms+"Username"], set[ms+"Password"]
+	assert.Equal(t, http.StatusUnauthorized, statusOfInform(t, cpe, "HSGQ87654321"))
+}
+
+func TestNoAuthorizationIsChallenged(t *testing.T) {
+	s := testStore(t)
+	cpe := newFakeCPE(t, authServer(t, s), true)
+	resp := cpe.post(t, informXML(testSerial))
+	resp.Body.Close()
+	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+	assert.Contains(t, resp.Header.Get("WWW-Authenticate"), "Digest ")
+}
+
+func TestOnInform_RefreshOnBoot(t *testing.T) {
+	s := testStore(t)
+	d, _, err := s.UpsertFromInform(hsgqInform("1 BOOT"), "127.0.0.1")
+	require.NoError(t, err)
+	require.NoError(t, s.SetCredentials(d.ID, "acs-x", "p", "cr-x", "q"))
+	d, _ = s.DeviceByID(d.ID)
+
+	in := hsgqInform("1 BOOT")
+	require.NoError(t, OnInform(s, d, in))
+	require.NoError(t, OnInform(s, d, in))
+	var kinds []string
+	s.DB.Model(&models.ACSTask{}).Pluck("kind", &kinds)
+	assert.Equal(t, []string{string(models.ACSTaskRefresh)}, kinds, "one refresh, no rotation for a rotated device")
+}
+
+func TestOnInform_PeriodicWithParamsDoesNothing(t *testing.T) {
+	s := testStore(t)
+	d, _, err := s.UpsertFromInform(hsgqInform(), "127.0.0.1")
+	require.NoError(t, err)
+	require.NoError(t, s.SetCredentials(d.ID, "acs-x", "p", "cr-x", "q"))
+	require.NoError(t, s.SaveValues(d.ID, []ParamValue{{Name: "InternetGatewayDevice.DeviceInfo.UpTime", Value: "5"}}), "a refresh has run before")
+	d, _ = s.DeviceByID(d.ID)
+	require.NoError(t, OnInform(s, d, hsgqInform("2 PERIODIC")))
+	var n int64
+	s.DB.Model(&models.ACSTask{}).Count(&n)
+	assert.Zero(t, n)
+}
+
+func TestManagementPaths(t *testing.T) {
+	user, _, _, _, _, interval := ManagementPaths("tr181")
+	assert.Equal(t, "Device.ManagementServer.Username", user)
+	assert.Equal(t, "Device.ManagementServer.PeriodicInformInterval", interval)
+}
+
+func TestOnInform_NeverRefreshedGetsRefresh(t *testing.T) {
+	s := testStore(t)
+	d, _, err := s.UpsertFromInform(hsgqInform(), "127.0.0.1")
+	require.NoError(t, err)
+	require.NoError(t, s.SetCredentials(d.ID, "acs-x", "p", "cr-x", "q"))
+	d, _ = s.DeviceByID(d.ID)
+	require.NoError(t, OnInform(s, d, hsgqInform("2 PERIODIC")))
+	queued, err := s.HasQueued(d.ID, models.ACSTaskRefresh)
+	require.NoError(t, err)
+	assert.True(t, queued, "only the Inform's own parameters are stored")
+}

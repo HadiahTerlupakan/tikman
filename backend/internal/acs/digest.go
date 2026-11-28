@@ -64,6 +64,15 @@ func (d *DigestServer) issue() string {
 	return nonce
 }
 
+// Known reports whether nonce was issued here and has not expired; an answer
+// to anything else deserves a fresh challenge rather than a refusal.
+func (d *DigestServer) Known(nonce string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	st, ok := d.nonces[nonce]
+	return ok && d.now().Sub(st.issued) <= nonceTTL
+}
+
 // Verify reports whether c is a valid answer, with password, for a request
 // to uri, to a nonce this server issued and that has not expired. Each nonce
 // count is accepted once; without qop the nonce itself is single-use.

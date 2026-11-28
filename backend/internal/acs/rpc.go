@@ -18,7 +18,10 @@ var noRetryFaults = map[string]bool{"9002": true, "9003": true, "9005": true}
 // errBadPayload is a task whose payload cannot become an RPC.
 var errBadPayload = errors.New("acs: task payload is invalid")
 
-const parameterKeyLen = 8
+const (
+	parameterKeyLen = 8
+	xsdString       = "xsd:string"
+)
 
 type payloadParam struct {
 	Name  string `json:"name"`
@@ -33,27 +36,31 @@ type taskPayload struct {
 	Path   string         `json:"path"`
 }
 
-// taskRPCs is the RPC sequence that carries out a task.
-func taskRPCs(t *models.ACSTask, d *models.ACSDevice) ([]any, error) {
+// taskRPCs is the RPC sequence that carries out a task; key decrypts the
+// secrets a task carries.
+func taskRPCs(t *models.ACSTask, d *models.ACSDevice, key string) ([]any, error) {
+	if t.Kind == models.ACSTaskRotateCredentials {
+		return rotateRPC(t, d, key)
+	}
 	var p taskPayload
 	if len(t.Payload) > 0 {
 		if err := json.Unmarshal(t.Payload, &p); err != nil {
 			return nil, fmt.Errorf("%w: %v", errBadPayload, err)
 		}
 	}
-	key := t.ID.String()[:parameterKeyLen]
+	paramKey := t.ID.String()[:parameterKeyLen]
 	switch t.Kind {
 	case models.ACSTaskRefresh:
 		root := Root(d.DataModel)
 		return []any{&GetParameterNames{Path: root}, &GetParameterValues{Names: []string{root}}}, nil
 	case models.ACSTaskGet:
 		return nonEmpty(len(p.Names), &GetParameterValues{Names: p.Names})
-	case models.ACSTaskSet, models.ACSTaskRotateCredentials:
-		return nonEmpty(len(p.Params), &SetParameterValues{Params: toParamValues(p.Params), Key: key})
+	case models.ACSTaskSet:
+		return nonEmpty(len(p.Params), &SetParameterValues{Params: toParamValues(p.Params), Key: paramKey})
 	case models.ACSTaskAddObject:
-		return nonEmpty(len(p.Path), &AddObject{Path: p.Path, Key: key})
+		return nonEmpty(len(p.Path), &AddObject{Path: p.Path, Key: paramKey})
 	case models.ACSTaskDeleteObject:
-		return nonEmpty(len(p.Path), &DeleteObject{Path: p.Path, Key: key})
+		return nonEmpty(len(p.Path), &DeleteObject{Path: p.Path, Key: paramKey})
 	case models.ACSTaskReboot:
 		return []any{&Reboot{Key: t.ID.String()}}, nil
 	case models.ACSTaskFactoryReset:
@@ -131,7 +138,7 @@ func (s *Server) claim(sess *session) bool {
 			s.failTask(sess, task, "", err.Error(), true)
 			return false
 		}
-		rpcs, err := taskRPCs(task, d)
+		rpcs, err := taskRPCs(task, d, s.Store.Key)
 		if err != nil {
 			s.failTask(sess, task, "", err.Error(), false)
 			continue
@@ -171,6 +178,13 @@ func (s *Server) apply(sess *session, body any) error {
 		return s.Store.SaveNames(sess.deviceID, b.Params)
 	case *GetParameterValuesResponse:
 		return s.Store.SaveValues(sess.deviceID, b.Params)
+	case *SetParameterValuesResponse:
+		sess.mu.Lock()
+		task := sess.task
+		sess.mu.Unlock()
+		if task.Kind == models.ACSTaskRotateCredentials {
+			return completeRotation(s.Store, task)
+		}
 	}
 	return nil
 }

@@ -29,7 +29,8 @@ type fakeCPE struct {
 	srv    *httptest.Server
 	client *http.Client
 	script func(req acsRequest) string
-	authz  func(req *http.Request)
+	// user and pass answer a Digest challenge to the Inform, as a CPE does.
+	user, pass string
 }
 
 func newServer(t *testing.T, s *Store) *Server {
@@ -61,15 +62,32 @@ func newFakeCPE(t *testing.T, server *Server, jar bool) *fakeCPE {
 
 func (f *fakeCPE) post(t *testing.T, body string) *http.Response {
 	t.Helper()
+	resp := f.send(t, body, "")
+	challenge := resp.Header.Get("WWW-Authenticate")
+	if resp.StatusCode != http.StatusUnauthorized || f.user == "" || challenge == "" {
+		return resp
+	}
+	resp.Body.Close()
+	return f.send(t, body, digestHeader(challenge, f.user, f.pass))
+}
+
+func (f *fakeCPE) send(t *testing.T, body, authz string) *http.Response {
+	t.Helper()
 	req, err := http.NewRequest(http.MethodPost, f.srv.URL+"/", strings.NewReader(body))
 	require.NoError(t, err)
 	req.Header.Set("Content-Type", "text/xml")
-	if f.authz != nil {
-		f.authz(req)
+	if authz != "" {
+		req.Header.Set("Authorization", authz)
 	}
 	resp, err := f.client.Do(req)
 	require.NoError(t, err)
 	return resp
+}
+
+func digestHeader(challenge, user, pass string) string {
+	p := parseAuthParams(strings.TrimPrefix(challenge, "Digest "))
+	c := DigestCreds{Username: user, Realm: p["realm"], Nonce: p["nonce"], URI: "/", QOP: "auth", NC: "00000001", CNonce: "abcd"}
+	return `Digest username="` + user + `", realm="` + c.Realm + `", nonce="` + c.Nonce + `", uri="/", qop=auth, nc=00000001, cnonce="abcd", response="` + digestResponse(c, http.MethodPost, pass) + `"`
 }
 
 // run informs and answers RPCs until the ACS ends the session; it returns
