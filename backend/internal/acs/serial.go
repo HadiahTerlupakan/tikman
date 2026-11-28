@@ -51,22 +51,32 @@ func alnum(s string) bool {
 	return true
 }
 
-// LinkONT finds the ONT a CPE serial belongs to. A bare 8-character serial
-// links only when exactly one ONT ends with it. nil means no unique match.
-func LinkONT(db *gorm.DB, serial string) (*uuid.UUID, error) {
+// ExactONT finds the ONT whose serial is exactly this one, once normalised.
+// nil means none.
+func ExactONT(db *gorm.DB, serial string) (*uuid.UUID, error) {
 	serial = NormalizeSerial(serial)
 	if serial == "" || !alnum(serial) {
 		return nil, nil
 	}
 	var ont models.ONT
 	err := db.Select("id").Where("UPPER(serial_number) = ?", serial).First(&ont).Error
-	if err == nil {
-		return &ont.ID, nil
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
 	}
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
+	if err != nil {
 		return nil, err
 	}
-	if len(serial) != serialSuffixLen {
+	return &ont.ID, nil
+}
+
+// LinkONT finds the ONT a CPE serial belongs to. A bare 8-character serial
+// links only when exactly one ONT ends with it. nil means no unique match.
+func LinkONT(db *gorm.DB, serial string) (*uuid.UUID, error) {
+	if id, err := ExactONT(db, serial); id != nil || err != nil {
+		return id, err
+	}
+	serial = NormalizeSerial(serial)
+	if len(serial) != serialSuffixLen || !alnum(serial) {
 		return nil, nil
 	}
 	var ids []uuid.UUID

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/google/uuid"
+
 	"github.com/tikman/olt-provisioning/internal/models"
 )
 
@@ -51,14 +53,23 @@ func (b *BootstrapAuth) admitBootstrap(in *Inform, ip string) AuthResult {
 	if d != nil && d.State == models.ACSStateActive {
 		return AuthOK
 	}
-	ontID, err := LinkONT(b.Store.DB, in.DeviceID.SerialNumber)
+	// Only an exact serial admits, and only for an ONT no other device has
+	// claimed: a CPE holding the bootstrap secret cannot take over an ONT by
+	// presenting its serial under another OUI or product class.
+	ontID, err := ExactONT(b.Store.DB, in.DeviceID.SerialNumber)
 	if err != nil {
 		return AuthDenied
 	}
-	if ontID == nil {
+	if ontID == nil || b.ontClaimed(*ontID, DeviceKey(in.DeviceID)) {
 		// Recorded so an admin can see what knocked and approve it.
 		_, _, _ = b.Store.UpsertFromInform(in, ip)
 		return AuthDenied
 	}
 	return AuthOK
+}
+
+func (b *BootstrapAuth) ontClaimed(ontID uuid.UUID, key string) bool {
+	var n int64
+	err := b.Store.DB.Model(&models.ACSDevice{}).Where("ont_id = ? AND device_key <> ?", ontID, key).Count(&n).Error
+	return err != nil || n > 0
 }

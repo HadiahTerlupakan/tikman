@@ -3,6 +3,7 @@ package acs
 import (
 	"net/http"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -210,4 +211,24 @@ func TestOnInform_NeverRefreshedGetsRefresh(t *testing.T) {
 	queued, err := s.HasQueued(d.ID, models.ACSTaskRefresh)
 	require.NoError(t, err)
 	assert.True(t, queued, "only the Inform's own parameters are stored")
+}
+
+func TestBootstrap_SuffixMatchNotEnough(t *testing.T) {
+	s := testStore(t)
+	addONT(t, s.DB, 1, "HSGQ"+"12345678")
+	assert.Equal(t, http.StatusUnauthorized, statusOfInform(t, bootstrapCPE(t, authServer(t, s)), "12345678"),
+		"a suffix match links for display but does not admit a bootstrap")
+}
+
+func TestBootstrap_SecondDeviceForSameONTRefused(t *testing.T) {
+	s := testStore(t)
+	addONT(t, s.DB, 1, testSerial)
+	server := authServer(t, s)
+	rotate(t, s, server)
+
+	impostor := bootstrapCPE(t, server)
+	other := strings.Replace(informXML(testSerial), "<OUI>001122</OUI>", "<OUI>FFFFFF</OUI>", 1)
+	resp := impostor.post(t, other)
+	resp.Body.Close()
+	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode, "the ONT already has a device")
 }
