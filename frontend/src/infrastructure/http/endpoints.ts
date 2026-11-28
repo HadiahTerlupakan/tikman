@@ -86,6 +86,13 @@ export const API_ENDPOINTS = {
   WIREGUARD_SUGGESTED_SUBNETS: (siteId: string) =>
     `/api/v1/wireguard/sites/${siteId}/suggested-subnets`,
 
+  // CPEs managed by acsd (TR-069)
+  ACS_DEVICES: "/api/v1/acs/devices",
+  ACS_DEVICE_BY_ID: (id: string) => `/api/v1/acs/devices/${id}`,
+  ACS_DEVICE_PARAMETERS: (id: string) => `/api/v1/acs/devices/${id}/parameters`,
+  ACS_DEVICE_ACTION: (id: string, action: string) =>
+    `/api/v1/acs/devices/${id}/${action}`,
+
   // MikroTik border routers
   MIKROTIK_ROUTERS: "/api/v1/routers",
   MIKROTIK_ROUTER_BY_ID: (id: string) => `/api/v1/routers/${id}`,

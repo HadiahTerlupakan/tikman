@@ -26,6 +26,13 @@ describe("buildNavigationRoutes", () => {
     }
   });
 
+  it("lists ACS right after ONT Monitoring for every role", () => {
+    for (const role of [UserRole.ADMIN, UserRole.VIEWER, UserRole.CS]) {
+      const all = paths(role);
+      expect(all[all.indexOf("/onts") + 1]).toBe("/acs");
+    }
+  });
+
   it("shows Users only to an admin", () => {
     expect(paths(UserRole.ADMIN)).toContain("/users");
     expect(paths(UserRole.TECHNICIAN)).not.toContain("/users");

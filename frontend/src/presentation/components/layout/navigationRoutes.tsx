@@ -17,6 +17,7 @@ import {
   TeamOutlined,
   PictureOutlined,
   PartitionOutlined,
+  WifiOutlined,
 } from "@ant-design/icons";
 import type { ReactNode } from "react";
 import { UserRole } from "@/domain/entities";
@@ -41,6 +42,7 @@ export function buildNavigationRoutes(role?: UserRole): NavigationRoute[] {
     },
     { path: "/olts", name: "OLTs", icon: <ApiOutlined /> },
     { path: "/onts", name: "ONT Monitoring", icon: <MonitorOutlined /> },
+    { path: "/acs", name: "ACS", icon: <WifiOutlined /> },
     {
       path: "/onts/troubled",
       name: "Pelanggan Bermasalah",

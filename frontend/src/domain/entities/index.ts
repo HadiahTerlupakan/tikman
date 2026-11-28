@@ -26,3 +26,4 @@ export * from "./WaGroup";
 export * from "./WaGroupMessageExtra";
 export * from "./GraphReport";
 export * from "./Switch";
+export * from "./AcsDevice";

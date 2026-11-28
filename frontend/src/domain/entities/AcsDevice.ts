@@ -1,0 +1,103 @@
+// Mirrors the api's ACS device JSON (camelCased by humps).
+
+export type AcsDeviceState = "quarantined" | "active" | "disabled";
+
+export type AcsAction = "summon" | "refresh" | "reboot";
+
+export interface AcsDeviceRow {
+  id: string;
+  serialNumber: string;
+  manufacturer: string;
+  productClass: string;
+  softwareVersion: string;
+  state: AcsDeviceState;
+  remoteIp: string;
+  lastInformAt?: string;
+  ontId: string | null;
+  online: boolean;
+  pppoeUsername: string;
+  rxDbm?: number;
+}
+
+export interface AcsWan {
+  name: string;
+  kind: "ppp" | "ip";
+  status: string;
+  ip: string;
+  username: string;
+  vlan: string;
+  uptimeSeconds?: number;
+}
+
+export interface AcsWifi {
+  index: number;
+  ssid: string;
+  band: string;
+  status: string;
+  channel: string;
+  enabled: boolean;
+  clients: number;
+}
+
+export interface AcsHost {
+  hostName: string;
+  ip: string;
+  interface: string;
+  active: boolean;
+}
+
+export interface AcsOptical {
+  rxDbm?: number;
+  txDbm?: number;
+  temperatureC?: number;
+  voltageV?: number;
+}
+
+export interface AcsSummary {
+  uptimeSeconds?: number;
+  wan: AcsWan[];
+  wifi: AcsWifi[];
+  hosts: AcsHost[];
+  optical?: AcsOptical;
+}
+
+export interface AcsTask {
+  id: string;
+  kind: string;
+  status: "queued" | "sent" | "done" | "failed" | "expired";
+  attempts: number;
+  faultCode?: string;
+  faultString?: string;
+  createdAt: string;
+  doneAt?: string;
+}
+
+export interface AcsEvent {
+  id: string;
+  events: string[];
+  remoteIp: string;
+  at: string;
+}
+
+export interface AcsDeviceDetail extends AcsDeviceRow {
+  dataModel: string;
+  lastBootAt?: string;
+  crUrl: string;
+  summary: AcsSummary;
+  tasks: AcsTask[];
+  events: AcsEvent[];
+}
+
+export interface AcsParameter {
+  path: string;
+  value: string;
+  type: string;
+  writable?: boolean;
+  secret: boolean;
+  updatedAt: string;
+}
+
+export interface AcsActionResult {
+  task?: AcsTask;
+  woken: boolean;
+}

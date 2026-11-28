@@ -44,6 +44,8 @@ const RouterDetailPage = lazy(() =>
   })),
 );
 
+const AcsDevicesPage = lazy(() => import("../pages/AcsDevicesPage"));
+
 export const router = createBrowserRouter([
   {
     path: "/login",
@@ -117,6 +119,20 @@ export const router = createBrowserRouter([
           {
             path: "vpn",
             element: <VpnPage />,
+          },
+          {
+            path: "acs",
+            element: (
+              <Suspense
+                fallback={
+                  <div style={{ padding: 24, textAlign: "center" }}>
+                    <Spin />
+                  </div>
+                }
+              >
+                <AcsDevicesPage />
+              </Suspense>
+            ),
           },
           {
             path: "routers",
