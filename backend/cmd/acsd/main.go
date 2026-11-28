@@ -1,8 +1,8 @@
 // Command acsd is TikMan's own TR-069 ACS: CPEs inform here, and tasks queued
 // in acs_tasks run in their sessions.
 //
-// It refuses to start without a bootstrap credential and the networks
-// Connection Requests may go to: an ACS that admits any CPE, or that calls any
+// It refuses to start without a bootstrap credential, the networks CPEs may
+// inform from and the networks Connection Requests may go to: an ACS that admits any CPE, or that calls any
 // address an Inform names, is worse than none.
 package main
 
@@ -55,6 +55,10 @@ func main() {
 	if err != nil || len(allowed) == 0 {
 		logger.Fatal("ACS_CR_ALLOWED_CIDRS must list the networks Connection Requests may go to", zap.Error(err))
 	}
+	sources, err := acs.ParseCIDRs(cfg.ACSSourceCIDRs)
+	if err != nil || len(sources) == 0 {
+		logger.Fatal("ACS_SOURCE_CIDRS must list the networks CPEs inform from", zap.Error(err))
+	}
 
 	db, err := database.Connect(cfg)
 	if err != nil {
@@ -74,6 +78,7 @@ func main() {
 		Limiter:  acs.NewAuthLimiter(authFailMax, authFailWindow, authBan),
 		Auth:     &acs.BootstrapAuth{Store: store, Digest: digest, Username: cfg.ACSBootstrapUsername, Password: cfg.ACSBootstrapPassword},
 		Logger:   logger,
+		Sources:  sources,
 		OnInform: acs.OnInform,
 	}
 

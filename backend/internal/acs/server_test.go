@@ -286,3 +286,55 @@ func TestSession_ConcurrentPostsOneSession(t *testing.T) {
 	}
 	assert.Equal(t, models.ACSTaskDone, taskOf(t, s, d.ID).Status)
 }
+
+func TestRebootCommandKeyFitsTR069(t *testing.T) {
+	s := testStore(t)
+	deviceWithTask(t, s, models.ACSTaskReboot, nil)
+	var inner string
+	cpe := newFakeCPE(t, newServer(t, s), true)
+	cpe.script = func(req acsRequest) string { inner = req.Inner; return "" }
+	cpe.run(t, informXML(testSerial))
+	key := strings.TrimSuffix(strings.TrimPrefix(inner, "<CommandKey>"), "</CommandKey>")
+	assert.LessOrEqual(t, len(key), 32, "CommandKey is string(32)")
+	assert.NotEmpty(t, key)
+}
+
+func TestSession_SimultaneousInformsOneWins(t *testing.T) {
+	s := testStore(t)
+	server := newServer(t, s)
+	srv := httptest.NewServer(server)
+	defer srv.Close()
+	const n = 10
+	codes := make(chan int, n)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			cpe := &fakeCPE{srv: srv, client: &http.Client{Transport: &http.Transport{}}}
+			resp := cpe.send(t, informXML(testSerial), "")
+			resp.Body.Close()
+			codes <- resp.StatusCode
+		}()
+	}
+	wg.Wait()
+	close(codes)
+	ok := 0
+	for code := range codes {
+		if code == http.StatusOK {
+			ok++
+		}
+	}
+	assert.Equal(t, 1, ok, "one session per device, even for a device not yet stored")
+}
+
+func TestSession_SourceOutsideAllowlistRefused(t *testing.T) {
+	server := newServer(t, testStore(t))
+	allowed, err := ParseCIDRs([]string{"10.0.0.0/8"})
+	require.NoError(t, err)
+	server.Sources = allowed
+	cpe := newFakeCPE(t, server, true)
+	resp := cpe.post(t, informXML(testSerial))
+	resp.Body.Close()
+	assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+}

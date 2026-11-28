@@ -10,7 +10,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/tikman/olt-provisioning/internal/models"
 	"go.uber.org/zap"
 )
@@ -50,13 +49,16 @@ type Server struct {
 	Limiter *AuthLimiter
 	Auth    Authenticator
 	Logger  *zap.Logger
+	// Sources, when set, are the only networks CPEs may connect from; the
+	// host firewall should say the same, this holds if it does not.
+	Sources []*net.IPNet
 	// OnInform, when set, queues what a device needs after each Inform.
 	OnInform func(*Store, *models.ACSDevice, *Inform) error
 
-	mu       sync.Mutex
-	byID     map[string]*session
-	byConn   map[string]*session
-	byDevice map[uuid.UUID]*session
+	mu     sync.Mutex
+	byID   map[string]*session
+	byConn map[string]*session
+	byKey  map[string]*session
 }
 
 // ServeHTTP handles one CWMP POST.
@@ -66,6 +68,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ip := remoteIP(r)
+	if !s.fromAllowedSource(ip) {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
 	env, status := readEnvelope(w, r)
 	if status != http.StatusOK {
 		w.WriteHeader(status)
@@ -120,45 +126,27 @@ func (s *Server) handleInform(w http.ResponseWriter, r *http.Request, env *Envel
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
-	if s.deviceBusy(DeviceKey(in.DeviceID), r.RemoteAddr) {
+	sess := s.reserve(DeviceKey(in.DeviceID), r.RemoteAddr, env.NS)
+	if sess == nil {
 		w.Header().Set("Retry-After", busyRetryAfter)
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
 	d, _, err := s.Store.UpsertFromInform(in, ip)
 	if err != nil {
+		s.end(sess)
 		s.Logger.Error("Storing inform", zap.String("device", DeviceKey(in.DeviceID)), zap.Error(err))
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
+	sess.deviceID = d.ID
 	if s.OnInform != nil {
 		if err := s.OnInform(s.Store, d, in); err != nil {
 			s.Logger.Error("Queueing provisioning", zap.String("device", d.DeviceKey), zap.Error(err))
 		}
 	}
-	sess := s.open(d.ID, r.RemoteAddr, env.NS)
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: sess.id, HttpOnly: true, Path: "/"})
 	s.reply(w, sess, env.ID, &InformResponse{})
-}
-
-// deviceBusy reports whether another live session holds the device. A CPE
-// informing again on the connection of its own session restarts it.
-func (s *Server) deviceBusy(key, conn string) bool {
-	d, err := s.Store.DeviceByKey(key)
-	if err != nil {
-		return false
-	}
-	s.mu.Lock()
-	sess := s.byDevice[d.ID]
-	s.mu.Unlock()
-	if sess == nil {
-		return false
-	}
-	if sess.conn == conn || sess.idle(time.Now()) {
-		s.end(sess)
-		return false
-	}
-	return true
 }
 
 func (s *Server) continueSession(w http.ResponseWriter, sess *session, env *Envelope) {
@@ -204,4 +192,17 @@ func hostOf(addr string) string {
 		return addr
 	}
 	return host
+}
+
+func (s *Server) fromAllowedSource(ip string) bool {
+	if len(s.Sources) == 0 {
+		return true
+	}
+	addr := net.ParseIP(ip)
+	for _, n := range s.Sources {
+		if addr != nil && n.Contains(addr) {
+			return true
+		}
+	}
+	return false
 }

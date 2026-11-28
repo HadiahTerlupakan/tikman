@@ -17,6 +17,7 @@ type session struct {
 	id       string
 	conn     string
 	ip       string
+	key      string
 	deviceID uuid.UUID
 	ns       string
 	// handling serialises the requests of one session: a CPE that posts twice
@@ -47,15 +48,29 @@ func (sess *session) idle(now time.Time) bool {
 	return now.Sub(sess.lastSeen) > sessionIdle
 }
 
-func (s *Server) open(deviceID uuid.UUID, conn, ns string) *session {
-	sess := &session{id: randomHex(16), conn: conn, ip: hostOf(conn), deviceID: deviceID, ns: ns, lastSeen: time.Now()}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.byID == nil {
-		s.byID, s.byConn, s.byDevice = map[string]*session{}, map[string]*session{}, map[uuid.UUID]*session{}
+// reserve opens a session for the device key, unless another live session
+// holds it. It is taken before the Inform is stored, so two Informs for one
+// device, even one not yet stored, cannot both get a session. A CPE informing
+// again on its own session's connection, or after it went idle, replaces it.
+func (s *Server) reserve(key, conn, ns string) *session {
+	for {
+		s.mu.Lock()
+		if s.byID == nil {
+			s.byID, s.byConn, s.byKey = map[string]*session{}, map[string]*session{}, map[string]*session{}
+		}
+		old := s.byKey[key]
+		if old == nil {
+			sess := &session{id: randomHex(16), conn: conn, ip: hostOf(conn), key: key, ns: ns, lastSeen: time.Now()}
+			s.byID[sess.id], s.byConn[conn], s.byKey[key] = sess, sess, sess
+			s.mu.Unlock()
+			return sess
+		}
+		s.mu.Unlock()
+		if old.conn != conn && !old.idle(time.Now()) {
+			return nil
+		}
+		s.end(old)
 	}
-	s.byID[sess.id], s.byConn[conn], s.byDevice[deviceID] = sess, sess, sess
-	return sess
 }
 
 // lookup finds the session of a request: by cookie, from the address that
@@ -89,8 +104,8 @@ func (s *Server) end(sess *session) {
 	if s.byConn[sess.conn] == sess {
 		delete(s.byConn, sess.conn)
 	}
-	if s.byDevice[sess.deviceID] == sess {
-		delete(s.byDevice, sess.deviceID)
+	if s.byKey[sess.key] == sess {
+		delete(s.byKey, sess.key)
 	}
 	s.mu.Unlock()
 	if task := sess.takeTask(); task != nil {

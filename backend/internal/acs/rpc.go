@@ -62,7 +62,7 @@ func taskRPCs(t *models.ACSTask, d *models.ACSDevice, key string) ([]any, error)
 	case models.ACSTaskDeleteObject:
 		return nonEmpty(len(p.Path), &DeleteObject{Path: p.Path, Key: paramKey})
 	case models.ACSTaskReboot:
-		return []any{&Reboot{Key: t.ID.String()}}, nil
+		return []any{&Reboot{Key: paramKey}}, nil
 	case models.ACSTaskFactoryReset:
 		return []any{&FactoryReset{}}, nil
 	}

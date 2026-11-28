@@ -247,6 +247,7 @@ services:
       - ACS_BOOTSTRAP_USERNAME=${ACS_BOOTSTRAP_USERNAME:-}
       - ACS_BOOTSTRAP_PASSWORD=${ACS_BOOTSTRAP_PASSWORD:-}
       - ACS_CR_ALLOWED_CIDRS=${ACS_CR_ALLOWED_CIDRS:-}
+      - ACS_SOURCE_CIDRS=${ACS_SOURCE_CIDRS:-}
     depends_on:
       postgres:
         condition: service_healthy

@@ -85,12 +85,14 @@ go test -v -run TestFunctionName ./internal/services/
   container, built from `Dockerfile.worker`, on TCP `ACS_CWMP_PORT` (47391,
   deliberately not 7547). Firewall that port to the ONT management ranges on
   the host and at the provider. It refuses to start without
-  `ACS_BOOTSTRAP_USERNAME`/`ACS_BOOTSTRAP_PASSWORD` (≥12 chars) and
-  `ACS_CR_ALLOWED_CIDRS`. A CPE first informs with the bootstrap credential,
+  `ACS_BOOTSTRAP_USERNAME`/`ACS_BOOTSTRAP_PASSWORD` (≥12 chars),
+  `ACS_SOURCE_CIDRS` (where CPEs inform from; behind a NAT, the NAT's public
+  address) and `ACS_CR_ALLOWED_CIDRS`. A CPE first informs with the bootstrap credential,
   which is accepted only for an exact serial of an ONT in `onts` that no
   other device holds (anything else is stored `quarantined`); acsd then sets
   its own CWMP and Connection Request credentials and refuses the bootstrap
-  credential for it from then on. Tasks are rows in `acs_tasks`; publishing a
+  credential for it from then on, unless it comes back on bootstrap with the
+  same key and ONT (an OLT re-push), when it is given a new one. Tasks are rows in `acs_tasks`; publishing a
   device id on Redis `acs:wake` sends it a Connection Request, only to an IP
   inside the allowed CIDRs. Sessions live in memory: run one instance.
 

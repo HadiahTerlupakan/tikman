@@ -169,3 +169,11 @@ func TestDigestAbsoluteURI(t *testing.T) {
 	c.Response = digestResponse(c, http.MethodPost, "p")
 	assert.True(t, d.Verify(c, http.MethodPost, "/", "p"))
 }
+
+func TestDigestNonceTableIsBounded(t *testing.T) {
+	d := NewDigestServer("r")
+	for i := 0; i < maxNonces+50; i++ {
+		d.issue()
+	}
+	assert.LessOrEqual(t, len(d.nonces), maxNonces)
+}

@@ -18,6 +18,10 @@ import (
 // within seconds; five minutes leaves room for a slow one and little for replay.
 const nonceTTL = 5 * time.Minute
 
+// maxNonces bounds the nonce table: anyone who reaches the port can ask for
+// challenges, and memory must not grow with them.
+const maxNonces = 10000
+
 const digestScheme = "digest "
 
 // DigestCreds is a parsed Digest Authorization header.
@@ -56,13 +60,28 @@ func (d *DigestServer) issue() string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	now := d.now()
-	for n, st := range d.nonces {
-		if now.Sub(st.issued) > nonceTTL {
-			delete(d.nonces, n)
-		}
+	if len(d.nonces) >= maxNonces {
+		d.evict(now)
 	}
 	d.nonces[nonce] = &nonceState{issued: now}
 	return nonce
+}
+
+// evict drops expired nonces, and the oldest one if none had expired.
+func (d *DigestServer) evict(now time.Time) {
+	oldest, oldestAt := "", now
+	for n, st := range d.nonces {
+		if now.Sub(st.issued) > nonceTTL {
+			delete(d.nonces, n)
+			continue
+		}
+		if st.issued.Before(oldestAt) || oldest == "" {
+			oldest, oldestAt = n, st.issued
+		}
+	}
+	if len(d.nonces) >= maxNonces {
+		delete(d.nonces, oldest)
+	}
 }
 
 // Known reports whether nonce was issued here and has not expired; an answer

@@ -162,8 +162,33 @@ func isSecret(path string) bool {
 	return false
 }
 
+// dedupe keeps the last entry of each name. CPEs do repeat a name in one
+// message, and Postgres refuses an upsert that touches a row twice.
+func dedupe[T any](ps []T, name func(T) string) []T {
+	at := make(map[string]int, len(ps))
+	out := make([]T, 0, len(ps))
+	for _, p := range ps {
+		if i, seen := at[name(p)]; seen {
+			out[i] = p
+			continue
+		}
+		at[name(p)] = len(out)
+		out = append(out, p)
+	}
+	return out
+}
+
+func dedupeValues(ps []ParamValue) []ParamValue {
+	return dedupe(ps, func(p ParamValue) string { return p.Name })
+}
+
+func dedupeNames(ps []ParamInfo) []ParamInfo {
+	return dedupe(ps, func(p ParamInfo) string { return p.Name })
+}
+
 // SaveValues stores parameter values, encrypting the secret ones.
 func (s *Store) SaveValues(deviceID uuid.UUID, ps []ParamValue) error {
+	ps = dedupeValues(ps)
 	if len(ps) == 0 {
 		return nil
 	}
@@ -188,6 +213,7 @@ func (s *Store) SaveValues(deviceID uuid.UUID, ps []ParamValue) error {
 
 // SaveNames stores which parameters exist and are writable, keeping values.
 func (s *Store) SaveNames(deviceID uuid.UUID, ps []ParamInfo) error {
+	ps = dedupeNames(ps)
 	if len(ps) == 0 {
 		return nil
 	}

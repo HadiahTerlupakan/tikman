@@ -47,6 +47,8 @@ type Config struct {
 	ACSBootstrapPassword string
 	// ACSCRAllowedCIDRs are the only networks acsd sends Connection Requests to.
 	ACSCRAllowedCIDRs []string
+	// ACSSourceCIDRs are the only networks CPEs may inform from.
+	ACSSourceCIDRs []string
 }
 
 // defaults are what an installation runs on when the environment says nothing.
@@ -107,6 +109,7 @@ func Load() (*Config, error) {
 		ACSBootstrapUsername: viper.GetString("ACS_BOOTSTRAP_USERNAME"),
 		ACSBootstrapPassword: viper.GetString("ACS_BOOTSTRAP_PASSWORD"),
 		ACSCRAllowedCIDRs:    splitList(viper.GetString("ACS_CR_ALLOWED_CIDRS")),
+		ACSSourceCIDRs:       splitList(viper.GetString("ACS_SOURCE_CIDRS")),
 	}
 
 	if err := validateConfig(cfg); err != nil {

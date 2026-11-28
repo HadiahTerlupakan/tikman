@@ -251,3 +251,10 @@ func TestIsSecret(t *testing.T) {
 		assert.False(t, isSecret(p), p)
 	}
 }
+
+func TestDedupeParamsLastWins(t *testing.T) {
+	got := dedupeValues([]ParamValue{{Name: "A", Value: "1"}, {Name: "B", Value: "2"}, {Name: "A", Value: "3"}})
+	assert.Equal(t, []ParamValue{{Name: "A", Value: "3"}, {Name: "B", Value: "2"}}, got)
+	names := dedupeNames([]ParamInfo{{Name: "A"}, {Name: "A", Writable: true}})
+	assert.Equal(t, []ParamInfo{{Name: "A", Writable: true}}, names)
+}
