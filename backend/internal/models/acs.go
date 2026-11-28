@@ -37,13 +37,20 @@ type ACSDevice struct {
 	State           ACSDeviceState `gorm:"type:varchar(20);not null;default:quarantined;index" json:"state"`
 	// Partial for the reason given on ONT.SerialNumber: a device not yet
 	// rotated has no username, and "" must not collide.
-	CWMPUsername    string    `gorm:"column:cwmp_username;type:varchar(100);uniqueIndex:idx_acs_devices_cwmp_username,where:cwmp_username <> ''" json:"-"`
-	CWMPPasswordEnc string    `gorm:"column:cwmp_password_enc;type:text" json:"-"`
-	CRURL           string    `gorm:"column:cr_url;type:text" json:"cr_url"`
-	CRUsername      string    `gorm:"column:cr_username;type:varchar(100)" json:"-"`
-	CRPasswordEnc   string    `gorm:"column:cr_password_enc;type:text" json:"-"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
+	CWMPUsername    string `gorm:"column:cwmp_username;type:varchar(100);uniqueIndex:idx_acs_devices_cwmp_username,where:cwmp_username <> ''" json:"-"`
+	CWMPPasswordEnc string `gorm:"column:cwmp_password_enc;type:text" json:"-"`
+	// Pending* is a credential sent to the CPE and not yet seen in use. Both
+	// it and the current one are accepted until the CPE informs with it,
+	// because the CPE may have applied it without its answer reaching us.
+	PendingUsername      string    `gorm:"column:pending_username;type:varchar(100);uniqueIndex:idx_acs_devices_pending_username,where:pending_username <> ''" json:"-"`
+	PendingPasswordEnc   string    `gorm:"column:pending_password_enc;type:text" json:"-"`
+	PendingCRUsername    string    `gorm:"column:pending_cr_username;type:varchar(100)" json:"-"`
+	PendingCRPasswordEnc string    `gorm:"column:pending_cr_password_enc;type:text" json:"-"`
+	CRURL                string    `gorm:"column:cr_url;type:text" json:"cr_url"`
+	CRUsername           string    `gorm:"column:cr_username;type:varchar(100)" json:"-"`
+	CRPasswordEnc        string    `gorm:"column:cr_password_enc;type:text" json:"-"`
+	CreatedAt            time.Time `json:"created_at"`
+	UpdatedAt            time.Time `json:"updated_at"`
 }
 
 // BeforeCreate assigns the UUID.

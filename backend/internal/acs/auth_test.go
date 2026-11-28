@@ -3,8 +3,10 @@ package acs
 import (
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -120,12 +122,75 @@ func TestBootstrap_ApprovedQuarantinedDevice(t *testing.T) {
 	assert.Equal(t, http.StatusOK, statusOfInform(t, bootstrapCPE(t, server), testSerial))
 }
 
-func TestBootstrap_RefusedAfterRotation(t *testing.T) {
+func TestBootstrap_ReadmittedAfterOLTReset(t *testing.T) {
 	s := testStore(t)
 	addONT(t, s.DB, 1, testSerial)
 	server := authServer(t, s)
-	rotate(t, s, server)
-	assert.Equal(t, http.StatusUnauthorized, statusOfInform(t, bootstrapCPE(t, server), testSerial))
+	old := rotate(t, s, server)
+
+	// The OLT pushes its TR-069 profile again: the CPE is back on bootstrap.
+	again := rotate(t, s, server)
+	ms := "InternetGatewayDevice.ManagementServer."
+	assert.NotEqual(t, old[ms+"Password"], again[ms+"Password"], "a fresh credential is issued")
+
+	stale := newFakeCPE(t, server, true)
+	stale.user, stale.pass = old[ms+"Username"], old[ms+"Password"]
+	assert.Equal(t, http.StatusUnauthorized, statusOfInform(t, stale, testSerial), "the replaced credential no longer opens a session")
+}
+
+func TestRotation_LostResponseStillAdmitsNewCredentials(t *testing.T) {
+	s := testStore(t)
+	addONT(t, s.DB, 1, testSerial)
+	server := authServer(t, s)
+	set := map[string]string{}
+	cpe := bootstrapCPE(t, server)
+	cpe.script = func(req acsRequest) string {
+		if req.Name != "SetParameterValues" {
+			return ""
+		}
+		for _, m := range spvValue.FindAllStringSubmatch(req.Inner, -1) {
+			set[m[1]] = m[2]
+		}
+		// Applied, but the answer never reaches the ACS.
+		return `<soap:Fault><faultcode>Server</faultcode><faultstring>CWMP fault</faultstring><detail><cwmp:Fault><FaultCode>9001</FaultCode><FaultString>lost</FaultString></cwmp:Fault></detail></soap:Fault>`
+	}
+	cpe.run(t, informXML(testSerial, "0 BOOTSTRAP"))
+
+	ms := "InternetGatewayDevice.ManagementServer."
+	next := newFakeCPE(t, server, true)
+	next.user, next.pass = set[ms+"Username"], set[ms+"Password"]
+	assert.Equal(t, http.StatusOK, statusOfInform(t, next, testSerial))
+	d, err := s.DeviceByKey("001122-HG6143D-" + testSerial)
+	require.NoError(t, err)
+	assert.Equal(t, set[ms+"Username"], d.CWMPUsername, "the pending credential is promoted on first use")
+	assert.Equal(t, models.ACSStateActive, d.State)
+}
+
+func TestRotation_ApplyAfterRebootQueuesReboot(t *testing.T) {
+	s := testStore(t)
+	addONT(t, s.DB, 1, testSerial)
+	server := authServer(t, s)
+	set := map[string]string{}
+	cpe := bootstrapCPE(t, server)
+	cpe.script = func(req acsRequest) string {
+		if req.Name != "SetParameterValues" {
+			return ""
+		}
+		for _, m := range spvValue.FindAllStringSubmatch(req.Inner, -1) {
+			set[m[1]] = m[2]
+		}
+		return `<cwmp:SetParameterValuesResponse><Status>1</Status></cwmp:SetParameterValuesResponse>`
+	}
+	sent := cpe.run(t, informXML(testSerial, "0 BOOTSTRAP"))
+	assert.Contains(t, sent, "Reboot", "status 1 means the values apply after a reboot")
+
+	d, err := s.DeviceByKey("001122-HG6143D-" + testSerial)
+	require.NoError(t, err)
+	assert.Empty(t, d.CWMPUsername, "not promoted until the CPE uses it")
+	ms := "InternetGatewayDevice.ManagementServer."
+	next := newFakeCPE(t, server, true)
+	next.user, next.pass = set[ms+"Username"], set[ms+"Password"]
+	assert.Equal(t, http.StatusOK, statusOfInform(t, next, testSerial))
 }
 
 func TestBootstrap_WrongPassword(t *testing.T) {
@@ -231,4 +296,48 @@ func TestBootstrap_SecondDeviceForSameONTRefused(t *testing.T) {
 	resp := impostor.post(t, other)
 	resp.Body.Close()
 	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode, "the ONT already has a device")
+}
+
+func TestQuarantineRefusalsDoNotBanTheNAT(t *testing.T) {
+	s := testStore(t)
+	server := authServer(t, s)
+	server.Limiter = NewAuthLimiter(3, time.Minute, time.Minute)
+	for i := 0; i < 5; i++ {
+		require.Equal(t, http.StatusUnauthorized, statusOfInform(t, bootstrapCPE(t, server), "HSGQ0000000"+strconv.Itoa(i)))
+	}
+	assert.False(t, server.Limiter.Blocked("127.0.0.1"), "a CPE with the right secret is not a password guess")
+}
+
+func TestWrongPasswordCountsTowardsBan(t *testing.T) {
+	s := testStore(t)
+	addONT(t, s.DB, 1, testSerial)
+	server := authServer(t, s)
+	server.Limiter = NewAuthLimiter(3, time.Minute, time.Minute)
+	for i := 0; i < 3; i++ {
+		cpe := bootstrapCPE(t, server)
+		cpe.pass = "guess"
+		statusOfInform(t, cpe, testSerial)
+	}
+	assert.True(t, server.Limiter.Blocked("127.0.0.1"))
+}
+
+func TestReusedNonceCountIsRechallenged(t *testing.T) {
+	s := testStore(t)
+	addONT(t, s.DB, 1, testSerial)
+	server := authServer(t, s)
+	server.Limiter = NewAuthLimiter(1, time.Minute, time.Minute)
+	cpe := newFakeCPE(t, server, true)
+	resp := cpe.send(t, informXML(testSerial), "")
+	resp.Body.Close()
+	authz := digestHeader(resp.Header.Get("WWW-Authenticate"), bootUser, bootPass)
+	resp = cpe.send(t, informXML(testSerial), authz)
+	resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	other := newFakeCPE(t, server, true)
+	resp = other.send(t, informXML(testSerial), authz)
+	resp.Body.Close()
+	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+	assert.Contains(t, resp.Header.Get("WWW-Authenticate"), "Digest ", "a cached nonce gets a fresh challenge")
+	assert.False(t, server.Limiter.Blocked("127.0.0.1"))
 }

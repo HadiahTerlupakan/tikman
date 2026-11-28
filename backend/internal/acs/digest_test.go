@@ -153,3 +153,19 @@ func TestDigestNoQOPIsSingleUse(t *testing.T) {
 	require.True(t, d.Verify(c, http.MethodPost, "/", "p"))
 	assert.False(t, d.Verify(c, http.MethodPost, "/", "p"))
 }
+
+func TestDigestCheckStaleCount(t *testing.T) {
+	d := NewDigestServer("testrealm@host.com")
+	d.nonces["dcd98b7102dd2f0e8b11d0f600bfb0c093"] = &nonceState{issued: time.Now()}
+	require.Equal(t, DigestOK, d.Check(rfc2617Creds(), http.MethodGet, "/dir/index.html", "Circle Of Life"))
+	assert.Equal(t, DigestStale, d.Check(rfc2617Creds(), http.MethodGet, "/dir/index.html", "Circle Of Life"))
+	assert.Equal(t, DigestBad, d.Check(rfc2617Creds(), http.MethodGet, "/dir/index.html", "wrong"))
+}
+
+func TestDigestAbsoluteURI(t *testing.T) {
+	d := NewDigestServer("r")
+	d.nonces["n1"] = &nonceState{issued: time.Now()}
+	c := DigestCreds{Username: "u", Realm: "r", Nonce: "n1", URI: "http://10.0.0.1:47391/", QOP: "auth", NC: "00000001", CNonce: "x"}
+	c.Response = digestResponse(c, http.MethodPost, "p")
+	assert.True(t, d.Verify(c, http.MethodPost, "/", "p"))
+}

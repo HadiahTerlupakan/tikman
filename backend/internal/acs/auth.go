@@ -26,18 +26,52 @@ func (b *BootstrapAuth) Authenticate(r *http.Request, in *Inform) AuthResult {
 		return AuthChallenge
 	}
 	if c.Username == b.Username {
-		if !b.Digest.Verify(c, r.Method, r.URL.RequestURI(), b.Password) {
-			return AuthDenied
+		if res := b.check(r, c, b.Password); res != AuthOK {
+			return res
 		}
 		return b.admitBootstrap(in, remoteIP(r))
 	}
+	return b.admitDevice(r, c, in)
+}
+
+// check verifies the digest against password; a stale nonce count earns a
+// new challenge, not a strike against the address.
+func (b *BootstrapAuth) check(r *http.Request, c DigestCreds, password string) AuthResult {
+	switch b.Digest.Check(c, r.Method, r.URL.RequestURI(), password) {
+	case DigestOK:
+		return AuthOK
+	case DigestStale:
+		return AuthChallenge
+	}
+	return AuthDenied
+}
+
+// admitDevice admits a CPE informing with its own credential, current or
+// pending; the first use of a pending one makes it current.
+func (b *BootstrapAuth) admitDevice(r *http.Request, c DigestCreds, in *Inform) AuthResult {
 	d, err := b.Store.DeviceByUsername(c.Username)
-	if err != nil || d.DeviceKey != DeviceKey(in.DeviceID) || d.State != models.ACSStateActive {
+	if err != nil {
 		return AuthDenied
 	}
+	pending := c.Username != d.CWMPUsername
 	password, err := b.Store.DevicePassword(d)
-	if err != nil || !b.Digest.Verify(c, r.Method, r.URL.RequestURI(), password) {
+	if pending {
+		password, err = b.Store.PendingPassword(d)
+	}
+	if err != nil {
 		return AuthDenied
+	}
+	if res := b.check(r, c, password); res != AuthOK {
+		return res
+	}
+	if d.DeviceKey != DeviceKey(in.DeviceID) || d.State == models.ACSStateDisabled || (!pending && d.State != models.ACSStateActive) {
+		return AuthRefused
+	}
+	if !pending {
+		return AuthOK
+	}
+	if b.Store.PromotePending(d.ID) != nil || b.Store.CancelQueued(d.ID, models.ACSTaskRotateCredentials) != nil {
+		return AuthRefused
 	}
 	return AuthOK
 }
@@ -45,12 +79,13 @@ func (b *BootstrapAuth) Authenticate(r *http.Request, in *Inform) AuthResult {
 func (b *BootstrapAuth) admitBootstrap(in *Inform, ip string) AuthResult {
 	d, err := b.Store.DeviceByKey(DeviceKey(in.DeviceID))
 	if err != nil && !errors.Is(err, ErrNoDevice) {
-		return AuthDenied
+		return AuthRefused
 	}
-	if d != nil && (d.CWMPUsername != "" || d.State == models.ACSStateDisabled) {
-		return AuthDenied
+	if d != nil && d.State == models.ACSStateDisabled {
+		return AuthRefused
 	}
-	if d != nil && d.State == models.ACSStateActive {
+	hasCreds := d != nil && (d.CWMPUsername != "" || d.PendingUsername != "")
+	if d != nil && !hasCreds && d.State == models.ACSStateActive {
 		return AuthOK
 	}
 	// Only an exact serial admits, and only for an ONT no other device has
@@ -58,12 +93,21 @@ func (b *BootstrapAuth) admitBootstrap(in *Inform, ip string) AuthResult {
 	// presenting its serial under another OUI or product class.
 	ontID, err := ExactONT(b.Store.DB, in.DeviceID.SerialNumber)
 	if err != nil {
-		return AuthDenied
+		return AuthRefused
 	}
 	if ontID == nil || b.ontClaimed(*ontID, DeviceKey(in.DeviceID)) {
 		// Recorded so an admin can see what knocked and approve it.
 		_, _, _ = b.Store.UpsertFromInform(in, ip)
-		return AuthDenied
+		return AuthRefused
+	}
+	if !hasCreds {
+		return AuthOK
+	}
+	// Back on bootstrap after having its own credential: the OLT pushed its
+	// TR-069 profile again, or the CPE was reset. Same device, same ONT, so
+	// it gets a new credential instead of being locked out for good.
+	if d.ONTID == nil || *d.ONTID != *ontID || b.Store.ResetCredentials(d.ID) != nil {
+		return AuthRefused
 	}
 	return AuthOK
 }

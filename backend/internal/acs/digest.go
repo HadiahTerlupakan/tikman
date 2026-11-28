@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -73,18 +74,47 @@ func (d *DigestServer) Known(nonce string) bool {
 	return ok && d.now().Sub(st.issued) <= nonceTTL
 }
 
-// Verify reports whether c is a valid answer, with password, for a request
-// to uri, to a nonce this server issued and that has not expired. Each nonce
-// count is accepted once; without qop the nonce itself is single-use.
-func (d *DigestServer) Verify(c DigestCreds, method, uri, password string) bool {
-	if c.Realm != d.realm || c.URI != uri {
-		return false
+// DigestResult is the outcome of checking a Digest answer.
+type DigestResult int
+
+// The digest outcomes. DigestStale is a right answer to a nonce, or nonce
+// count, already spent: the client deserves a fresh challenge.
+const (
+	DigestBad DigestResult = iota
+	DigestOK
+	DigestStale
+)
+
+// Check checks c, with password, for a request to uri, against a nonce this
+// server issued and that has not expired. Each nonce count is accepted once;
+// without qop the nonce itself is single-use.
+func (d *DigestServer) Check(c DigestCreds, method, uri, password string) DigestResult {
+	if c.Realm != d.realm || !sameURI(c.URI, uri) {
+		return DigestBad
 	}
 	want := digestResponse(c, method, password)
 	if subtle.ConstantTimeCompare([]byte(want), []byte(strings.ToLower(c.Response))) != 1 {
-		return false
+		return DigestBad
 	}
-	return d.consume(c)
+	if !d.consume(c) {
+		return DigestStale
+	}
+	return DigestOK
+}
+
+// Verify reports whether Check accepts c.
+func (d *DigestServer) Verify(c DigestCreds, method, uri, password string) bool {
+	return d.Check(c, method, uri, password) == DigestOK
+}
+
+// sameURI accepts the digest uri as the request URI, or as an absolute URL
+// whose path is the request URI, which some CPE stacks send.
+func sameURI(digestURI, requestURI string) bool {
+	if digestURI == requestURI {
+		return true
+	}
+	u, err := url.Parse(digestURI)
+	return err == nil && u.IsAbs() && u.RequestURI() == requestURI
 }
 
 func (d *DigestServer) consume(c DigestCreds) bool {

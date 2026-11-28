@@ -28,11 +28,14 @@ const (
 // AuthResult is the outcome of authenticating an Inform.
 type AuthResult int
 
-// The authentication outcomes.
+// The authentication outcomes. AuthDenied is a wrong credential and counts
+// towards the address's ban; AuthRefused is a right credential that policy
+// turns away (quarantine, disabled), which must not ban a NAT many CPEs share.
 const (
 	AuthOK AuthResult = iota
 	AuthChallenge
 	AuthDenied
+	AuthRefused
 )
 
 // Authenticator decides whether an Inform may open a session.
@@ -63,10 +66,6 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ip := remoteIP(r)
-	if s.Limiter.Blocked(ip) {
-		w.WriteHeader(http.StatusTooManyRequests)
-		return
-	}
 	env, status := readEnvelope(w, r)
 	if status != http.StatusOK {
 		w.WriteHeader(status)
@@ -103,12 +102,21 @@ func readEnvelope(w http.ResponseWriter, r *http.Request) (*Envelope, int) {
 }
 
 func (s *Server) handleInform(w http.ResponseWriter, r *http.Request, env *Envelope, in *Inform, ip string) {
+	// Only new sessions are refused: a ban must not cut off sessions that
+	// authenticated before it, from other CPEs behind the same NAT.
+	if s.Limiter.Blocked(ip) {
+		w.WriteHeader(http.StatusTooManyRequests)
+		return
+	}
 	switch s.Auth.Authenticate(r, in) {
 	case AuthChallenge:
 		s.Digest.Challenge(w)
 		return
 	case AuthDenied:
 		s.Limiter.Fail(ip)
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	case AuthRefused:
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}

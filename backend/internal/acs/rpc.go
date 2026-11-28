@@ -183,7 +183,7 @@ func (s *Server) apply(sess *session, body any) error {
 		task := sess.task
 		sess.mu.Unlock()
 		if task != nil && task.Kind == models.ACSTaskRotateCredentials {
-			return completeRotation(s.Store, task)
+			return completeRotation(s.Store, task, b.Status)
 		}
 	}
 	return nil

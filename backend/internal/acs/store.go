@@ -53,12 +53,17 @@ func Root(dataModel string) string {
 	return rootTR098
 }
 
-// DeviceByUsername finds the device that owns a CWMP username.
+// DeviceByUsername finds the device that owns a CWMP username, current or pending.
 func (s *Store) DeviceByUsername(u string) (*models.ACSDevice, error) {
 	if u == "" {
 		return nil, ErrNoDevice
 	}
-	return s.findDevice("cwmp_username = ?", u)
+	var d models.ACSDevice
+	err := s.DB.Where("cwmp_username = ? OR pending_username = ?", u, u).First(&d).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrNoDevice
+	}
+	return &d, err
 }
 
 // DeviceByKey finds a device by its DeviceKey.
@@ -208,8 +213,8 @@ func (s *Store) CRPassword(d *models.ACSDevice) (string, error) {
 	return utils.Decrypt(d.CRPasswordEnc, s.Key)
 }
 
-// SetCredentials stores a device's own credentials and activates it.
-func (s *Store) SetCredentials(id uuid.UUID, user, pass, crUser, crPass string) error {
+// SetPending stores a credential about to be sent to the CPE.
+func (s *Store) SetPending(id uuid.UUID, user, pass, crUser, crPass string) error {
 	enc, err := utils.Encrypt(pass, s.Key)
 	if err != nil {
 		return err
@@ -219,10 +224,44 @@ func (s *Store) SetCredentials(id uuid.UUID, user, pass, crUser, crPass string) 
 		return err
 	}
 	return s.DB.Model(&models.ACSDevice{}).Where("id = ?", id).Updates(map[string]any{
-		"cwmp_username": user, "cwmp_password_enc": enc,
-		"cr_username": crUser, "cr_password_enc": crEnc,
+		"pending_username": user, "pending_password_enc": enc,
+		"pending_cr_username": crUser, "pending_cr_password_enc": crEnc,
+	}).Error
+}
+
+// PromotePending makes the pending credential the device's own and activates it.
+func (s *Store) PromotePending(id uuid.UUID) error {
+	return s.DB.Model(&models.ACSDevice{}).Where("id = ? AND pending_username <> ''", id).Updates(map[string]any{
+		"cwmp_username":        gorm.Expr("pending_username"),
+		"cwmp_password_enc":    gorm.Expr("pending_password_enc"),
+		"cr_username":          gorm.Expr("pending_cr_username"),
+		"cr_password_enc":      gorm.Expr("pending_cr_password_enc"),
+		"pending_username":     "",
+		"pending_password_enc": "", "pending_cr_username": "", "pending_cr_password_enc": "",
 		"state": models.ACSStateActive,
 	}).Error
+}
+
+// ResetCredentials forgets a device's credentials, current and pending, so
+// it can be given new ones.
+func (s *Store) ResetCredentials(id uuid.UUID) error {
+	return s.DB.Model(&models.ACSDevice{}).Where("id = ?", id).Updates(map[string]any{
+		"cwmp_username": "", "cwmp_password_enc": "", "cr_username": "", "cr_password_enc": "",
+		"pending_username": "", "pending_password_enc": "", "pending_cr_username": "", "pending_cr_password_enc": "",
+	}).Error
+}
+
+// PendingPassword decrypts a device's pending CWMP password.
+func (s *Store) PendingPassword(d *models.ACSDevice) (string, error) {
+	return utils.Decrypt(d.PendingPasswordEnc, s.Key)
+}
+
+// SetCredentials stores a device's own credentials and activates it.
+func (s *Store) SetCredentials(id uuid.UUID, user, pass, crUser, crPass string) error {
+	if err := s.SetPending(id, user, pass, crUser, crPass); err != nil {
+		return err
+	}
+	return s.PromotePending(id)
 }
 
 // PurgeEvents deletes inform history older than before.

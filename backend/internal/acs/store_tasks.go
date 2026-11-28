@@ -96,3 +96,10 @@ func (s *Store) RequeueSent() (int64, error) {
 	res := s.DB.Model(&models.ACSTask{}).Where("status = ?", models.ACSTaskSent).Update("status", models.ACSTaskQueued)
 	return res.RowsAffected, res.Error
 }
+
+// CancelQueued expires a device's queued tasks of kind, once they are moot.
+func (s *Store) CancelQueued(deviceID uuid.UUID, kind models.ACSTaskKind) error {
+	return s.DB.Model(&models.ACSTask{}).
+		Where("device_id = ? AND kind = ? AND status = ?", deviceID, kind, models.ACSTaskQueued).
+		Update("status", models.ACSTaskExpired).Error
+}
