@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -27,13 +28,20 @@ type DigestCreds struct {
 type DigestServer struct {
 	realm  string
 	mu     sync.Mutex
-	nonces map[string]time.Time
+	nonces map[string]*nonceState
 	now    func() time.Time
+}
+
+// nonceState is when a nonce was issued and the highest nonce count accepted
+// with it, so a captured header cannot be replayed.
+type nonceState struct {
+	issued time.Time
+	lastNC uint64
 }
 
 // NewDigestServer returns a DigestServer for realm.
 func NewDigestServer(realm string) *DigestServer {
-	return &DigestServer{realm: realm, nonces: map[string]time.Time{}, now: time.Now}
+	return &DigestServer{realm: realm, nonces: map[string]*nonceState{}, now: time.Now}
 }
 
 // Challenge answers 401 with a fresh nonce.
@@ -47,26 +55,46 @@ func (d *DigestServer) issue() string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	now := d.now()
-	for n, at := range d.nonces {
-		if now.Sub(at) > nonceTTL {
+	for n, st := range d.nonces {
+		if now.Sub(st.issued) > nonceTTL {
 			delete(d.nonces, n)
 		}
 	}
-	d.nonces[nonce] = now
+	d.nonces[nonce] = &nonceState{issued: now}
 	return nonce
 }
 
-// Verify reports whether c is a valid answer, with password, to a nonce this
-// server issued and that has not expired.
-func (d *DigestServer) Verify(c DigestCreds, method, password string) bool {
-	d.mu.Lock()
-	at, ok := d.nonces[c.Nonce]
-	d.mu.Unlock()
-	if !ok || d.now().Sub(at) > nonceTTL || c.Realm != d.realm {
+// Verify reports whether c is a valid answer, with password, for a request
+// to uri, to a nonce this server issued and that has not expired. Each nonce
+// count is accepted once; without qop the nonce itself is single-use.
+func (d *DigestServer) Verify(c DigestCreds, method, uri, password string) bool {
+	if c.Realm != d.realm || c.URI != uri {
 		return false
 	}
 	want := digestResponse(c, method, password)
-	return subtle.ConstantTimeCompare([]byte(want), []byte(strings.ToLower(c.Response))) == 1
+	if subtle.ConstantTimeCompare([]byte(want), []byte(strings.ToLower(c.Response))) != 1 {
+		return false
+	}
+	return d.consume(c)
+}
+
+func (d *DigestServer) consume(c DigestCreds) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	st, ok := d.nonces[c.Nonce]
+	if !ok || d.now().Sub(st.issued) > nonceTTL {
+		return false
+	}
+	if c.QOP == "" {
+		delete(d.nonces, c.Nonce)
+		return true
+	}
+	nc, err := strconv.ParseUint(c.NC, 16, 64)
+	if err != nil || nc <= st.lastNC {
+		return false
+	}
+	st.lastNC = nc
+	return true
 }
 
 // digestResponse computes the response for c; qop=auth per RFC 2617, or the

@@ -22,31 +22,31 @@ func rfc2617Creds() DigestCreds {
 
 func TestDigestRFC2617Vector(t *testing.T) {
 	d := NewDigestServer("testrealm@host.com")
-	d.nonces["dcd98b7102dd2f0e8b11d0f600bfb0c093"] = time.Now()
-	assert.True(t, d.Verify(rfc2617Creds(), http.MethodGet, "Circle Of Life"))
+	d.nonces["dcd98b7102dd2f0e8b11d0f600bfb0c093"] = &nonceState{issued: time.Now()}
+	assert.True(t, d.Verify(rfc2617Creds(), http.MethodGet, "/dir/index.html", "Circle Of Life"))
 }
 
 func TestDigestWrongPassword(t *testing.T) {
 	d := NewDigestServer("testrealm@host.com")
-	d.nonces["dcd98b7102dd2f0e8b11d0f600bfb0c093"] = time.Now()
-	assert.False(t, d.Verify(rfc2617Creds(), http.MethodGet, "circle of life"))
+	d.nonces["dcd98b7102dd2f0e8b11d0f600bfb0c093"] = &nonceState{issued: time.Now()}
+	assert.False(t, d.Verify(rfc2617Creds(), http.MethodGet, "/dir/index.html", "circle of life"))
 }
 
 func TestDigestUnknownNonce(t *testing.T) {
 	d := NewDigestServer("testrealm@host.com")
-	assert.False(t, d.Verify(rfc2617Creds(), http.MethodGet, "Circle Of Life"))
+	assert.False(t, d.Verify(rfc2617Creds(), http.MethodGet, "/dir/index.html", "Circle Of Life"))
 }
 
 func TestDigestExpiredNonce(t *testing.T) {
 	d := NewDigestServer("testrealm@host.com")
-	d.nonces["dcd98b7102dd2f0e8b11d0f600bfb0c093"] = time.Now().Add(-nonceTTL - time.Second)
-	assert.False(t, d.Verify(rfc2617Creds(), http.MethodGet, "Circle Of Life"))
+	d.nonces["dcd98b7102dd2f0e8b11d0f600bfb0c093"] = &nonceState{issued: time.Now().Add(-nonceTTL - time.Second)}
+	assert.False(t, d.Verify(rfc2617Creds(), http.MethodGet, "/dir/index.html", "Circle Of Life"))
 }
 
 func TestDigestOtherRealm(t *testing.T) {
 	d := NewDigestServer("acs")
-	d.nonces["dcd98b7102dd2f0e8b11d0f600bfb0c093"] = time.Now()
-	assert.False(t, d.Verify(rfc2617Creds(), http.MethodGet, "Circle Of Life"))
+	d.nonces["dcd98b7102dd2f0e8b11d0f600bfb0c093"] = &nonceState{issued: time.Now()}
+	assert.False(t, d.Verify(rfc2617Creds(), http.MethodGet, "/dir/index.html", "Circle Of Life"))
 }
 
 func TestParseDigest(t *testing.T) {
@@ -68,7 +68,7 @@ func digestCPE(t *testing.T, user, pass string) (*httptest.Server, *int) {
 	hits := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, ok := ParseDigest(r.Header.Get("Authorization"))
-		if !ok || c.Username != user || !d.Verify(c, r.Method, pass) {
+		if !ok || c.Username != user || !d.Verify(c, r.Method, r.URL.RequestURI(), pass) {
 			d.Challenge(w)
 			return
 		}
@@ -130,4 +130,26 @@ func TestAuthLimiterWindowResets(t *testing.T) {
 	now = now.Add(2 * time.Minute)
 	l.Fail("ip")
 	assert.False(t, l.Blocked("ip"), "failures outside the window do not add up")
+}
+
+func TestDigestReplayRejected(t *testing.T) {
+	d := NewDigestServer("testrealm@host.com")
+	d.nonces["dcd98b7102dd2f0e8b11d0f600bfb0c093"] = &nonceState{issued: time.Now()}
+	require.True(t, d.Verify(rfc2617Creds(), http.MethodGet, "/dir/index.html", "Circle Of Life"))
+	assert.False(t, d.Verify(rfc2617Creds(), http.MethodGet, "/dir/index.html", "Circle Of Life"), "same nc twice is a replay")
+}
+
+func TestDigestURIMustMatchRequest(t *testing.T) {
+	d := NewDigestServer("testrealm@host.com")
+	d.nonces["dcd98b7102dd2f0e8b11d0f600bfb0c093"] = &nonceState{issued: time.Now()}
+	assert.False(t, d.Verify(rfc2617Creds(), http.MethodGet, "/other", "Circle Of Life"))
+}
+
+func TestDigestNoQOPIsSingleUse(t *testing.T) {
+	d := NewDigestServer("r")
+	d.nonces["n1"] = &nonceState{issued: time.Now()}
+	c := DigestCreds{Username: "u", Realm: "r", Nonce: "n1", URI: "/"}
+	c.Response = digestResponse(c, http.MethodPost, "p")
+	require.True(t, d.Verify(c, http.MethodPost, "/", "p"))
+	assert.False(t, d.Verify(c, http.MethodPost, "/", "p"))
 }
