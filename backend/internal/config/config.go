@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/spf13/viper"
 )
@@ -38,6 +39,14 @@ type Config struct {
 	// configured yet — cmd/api must still start normally (see
 	// internal/firebaseapp.New).
 	FirebaseServiceAccountJSONB64 string
+	// ACSCWMPPort is where acsd listens for CPEs. Deliberately not 7547.
+	ACSCWMPPort int
+	// ACSBootstrapUsername and ACSBootstrapPassword are the shared credential
+	// a CPE first informs with, before acsd gives it its own.
+	ACSBootstrapUsername string
+	ACSBootstrapPassword string
+	// ACSCRAllowedCIDRs are the only networks acsd sends Connection Requests to.
+	ACSCRAllowedCIDRs []string
 }
 
 // defaults are what an installation runs on when the environment says nothing.
@@ -59,6 +68,7 @@ var defaults = map[string]interface{}{
 	"WA_SEND_INTERVAL_MS":       1200,
 	"WA_DRAIN_INTERVAL_SECONDS": 30,
 	"WA_MEDIA_RETENTION_DAYS":   90,
+	"ACS_CWMP_PORT":             47391,
 }
 
 func Load() (*Config, error) {
@@ -92,6 +102,11 @@ func Load() (*Config, error) {
 		WAMediaRetentionDays:   viper.GetInt("WA_MEDIA_RETENTION_DAYS"),
 
 		FirebaseServiceAccountJSONB64: viper.GetString("FIREBASE_SERVICE_ACCOUNT_JSON_B64"),
+
+		ACSCWMPPort:          viper.GetInt("ACS_CWMP_PORT"),
+		ACSBootstrapUsername: viper.GetString("ACS_BOOTSTRAP_USERNAME"),
+		ACSBootstrapPassword: viper.GetString("ACS_BOOTSTRAP_PASSWORD"),
+		ACSCRAllowedCIDRs:    splitList(viper.GetString("ACS_CR_ALLOWED_CIDRS")),
 	}
 
 	if err := validateConfig(cfg); err != nil {
@@ -115,4 +130,15 @@ func validateConfig(cfg *Config) error {
 		return fmt.Errorf("SESSION_SECRET is required")
 	}
 	return nil
+}
+
+// splitList reads a comma-separated setting, dropping empty items.
+func splitList(raw string) []string {
+	var out []string
+	for _, item := range strings.Split(raw, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			out = append(out, item)
+		}
+	}
+	return out
 }

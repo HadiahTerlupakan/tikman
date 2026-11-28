@@ -66,5 +66,9 @@ func AutoMigrate(db *gorm.DB) error {
 		&SwitchNeighbor{},
 		&SwitchConfigBackup{},
 		&SwitchPollJob{},
+		&ACSDevice{},
+		&ACSParameter{},
+		&ACSTask{},
+		&ACSEvent{},
 	)
 }
