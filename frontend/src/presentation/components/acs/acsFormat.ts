@@ -1,5 +1,6 @@
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
+import "dayjs/locale/id";
 
 dayjs.extend(relativeTime);
 
@@ -8,7 +9,8 @@ export function formatDbm(dbm?: number): string {
 }
 
 export function formatAgo(at?: string): string {
-  return at ? dayjs(at).fromNow() : "—";
+  // Per call, not global: a dependency switches dayjs's global locale.
+  return at ? dayjs(at).locale("id").fromNow() : "—";
 }
 
 export const NOT_AVAILABLE = "tidak tersedia";
