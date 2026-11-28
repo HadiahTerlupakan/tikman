@@ -81,6 +81,18 @@ go test -v -run TestFunctionName ./internal/services/
   anonymous access is throttled to about once an hour), and keeps the Tor exit list and
   X4BNet's VPN and datacenter lists in the same volume. Those lists flag whole
   provider networks, so a CDN can read as VPN.
+- `cmd/acsd/main.go` — TikMan's own TR-069 ACS (`internal/acs`). Its own
+  container, built from `Dockerfile.worker`, on TCP `ACS_CWMP_PORT` (47391,
+  deliberately not 7547). Firewall that port to the ONT management ranges on
+  the host and at the provider. It refuses to start without
+  `ACS_BOOTSTRAP_USERNAME`/`ACS_BOOTSTRAP_PASSWORD` (≥12 chars) and
+  `ACS_CR_ALLOWED_CIDRS`. A CPE first informs with the bootstrap credential,
+  which is accepted only for an exact serial of an ONT in `onts` that no
+  other device holds (anything else is stored `quarantined`); acsd then sets
+  its own CWMP and Connection Request credentials and refuses the bootstrap
+  credential for it from then on. Tasks are rows in `acs_tasks`; publishing a
+  device id on Redis `acs:wake` sends it a Connection Request, only to an IP
+  inside the allowed CIDRs. Sessions live in memory: run one instance.
 
 **CI workflow:** `.github/workflows/ci.yml`
 - Backend: tests, race detector, coverage, `go vet`, `gofmt`, `go mod verify`, and API/worker builds

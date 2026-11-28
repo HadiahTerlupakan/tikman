@@ -78,8 +78,8 @@ TikMan api (RBAC, audit) ── writes acs_tasks ───────┘
   TCP connection.
 - Flow: Inform → InformResponse; empty POST → next queued RPC, one at a
   time; responses update state; queue empty → `204 No Content`.
-- Limits: body 2 MB, session 60 s idle, 200 RPCs per session, one session
-  per device at a time (Postgres advisory lock on device id).
+- Limits: body 4 MB, session 60 s idle, 200 RPCs per session, one session
+  per device at a time.
 - Accept CWMP namespaces 1.0–1.4; reply with the namespace the CPE used.
 - `HoldRequests`, `NoMoreRequests` and `cwmp:ID` echoed as the CPE sent them.
 - Faults: CWMP fault code and string stored on the task; 9005 (invalid
@@ -173,6 +173,21 @@ unlinked but usable, and is listed under "Belum terhubung ke ONT".
 3. Per OLT: change ACS URL in the OLT/OMCI profile; watch informs and
    faults.
 4. All ONTs on acsd → stop and delete GenieACS (CT120) and its UI patches.
+
+## Phase 1 as built
+
+- Sessions are in memory (single acsd instance), not a Postgres advisory
+  lock; a task failed in a session waits for the next one.
+- Body limit 4 MB (a full GetParameterValues of a TR-098 tree can pass 2 MB).
+- No `cmd/cpesim`: the fake CPE lives in the tests.
+- No UI: tasks are inserted with SQL and woken with
+  `redis-cli PUBLISH acs:wake <device id>` until Phase 2.
+- Bootstrap admits an exact serial only, and only for an ONT no other device
+  holds; whoever presents the bootstrap secret with that serial first wins,
+  later claimants are quarantined. Per-ONT bootstrap secrets would close that.
+- Connection Request targets are not tied to the Inform's source address:
+  behind Cariu's NAT the ACS sees the router, not the ONT. The CIDR allowlist
+  is the guard.
 
 ## Decisions
 

@@ -220,6 +220,45 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  acsd:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.worker
+    container_name: tikman-acsd
+    # Its own namespace, like flowd: CPEs inform to a port published on the
+    # VPS. That port must be firewalled to the ONT management ranges, on the
+    # host and at the provider.
+    entrypoint: ["./acsd"]
+    ports:
+      - "${ACS_CWMP_PORT:-47391}:${ACS_CWMP_PORT:-47391}"
+    environment:
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=tikman
+      - DB_PASSWORD=${POSTGRES_PASSWORD}
+      - DB_NAME=tikman
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - ENCRYPTION_KEY=${ENCRYPTION_KEY}
+      - SESSION_SECRET=${SESSION_SECRET}
+      - LOG_LEVEL=info
+      - ACS_CWMP_PORT=${ACS_CWMP_PORT:-47391}
+      - ACS_BOOTSTRAP_USERNAME=${ACS_BOOTSTRAP_USERNAME:-}
+      - ACS_BOOTSTRAP_PASSWORD=${ACS_BOOTSTRAP_PASSWORD:-}
+      - ACS_CR_ALLOWED_CIDRS=${ACS_CR_ALLOWED_CIDRS:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      # api applies migration 85, which adds the acs_* foreign keys.
+      api:
+        condition: service_healthy
+    networks:
+      - tikman-network
+    restart: unless-stopped
+
   flowd:
     build:
       context: ./backend
