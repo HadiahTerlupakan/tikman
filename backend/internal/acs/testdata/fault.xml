@@ -1,0 +1,6 @@
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" xmlns:cwmp="urn:dslforum-org:cwmp-1-0">
+<soap:Header><cwmp:ID soap:mustUnderstand="1">6</cwmp:ID></soap:Header>
+<soap:Body><soap:Fault><faultcode>Client</faultcode><faultstring>CWMP fault</faultstring><detail>
+<cwmp:Fault><FaultCode>9003</FaultCode><FaultString>Invalid arguments</FaultString>
+<SetParameterValuesFault><ParameterName>InternetGatewayDevice.X.Y</ParameterName><FaultCode>9005</FaultCode><FaultString>Invalid parameter name</FaultString></SetParameterValuesFault>
+</cwmp:Fault></detail></soap:Fault></soap:Body></soap:Envelope>

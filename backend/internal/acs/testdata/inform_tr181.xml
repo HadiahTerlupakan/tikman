@@ -1,0 +1,10 @@
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" xmlns:soapenc="http://schemas.xmlsoap.org/soap/encoding/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:cwmp="urn:dslforum-org:cwmp-1-2">
+<soap:Header><cwmp:ID soap:mustUnderstand="1">1</cwmp:ID></soap:Header>
+<soap:Body><cwmp:Inform>
+<DeviceId><Manufacturer>ZTE</Manufacturer><OUI>D0608C</OUI><ProductClass>F670L</ProductClass><SerialNumber>ZTEGC1234567</SerialNumber></DeviceId>
+<Event soapenc:arrayType="cwmp:EventStruct[1]"><EventStruct><EventCode>2 PERIODIC</EventCode><CommandKey/></EventStruct></Event>
+<MaxEnvelopes>1</MaxEnvelopes><CurrentTime>2026-11-28T10:00:00Z</CurrentTime><RetryCount>0</RetryCount>
+<ParameterList soapenc:arrayType="cwmp:ParameterValueStruct[1]">
+<ParameterValueStruct><Name>Device.DeviceInfo.SoftwareVersion</Name><Value xsi:type="xsd:string">V9.0</Value></ParameterValueStruct>
+</ParameterList>
+</cwmp:Inform></soap:Body></soap:Envelope>
