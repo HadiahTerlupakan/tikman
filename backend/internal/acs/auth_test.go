@@ -341,3 +341,19 @@ func TestReusedNonceCountIsRechallenged(t *testing.T) {
 	assert.Contains(t, resp.Header.Get("WWW-Authenticate"), "Digest ", "a cached nonce gets a fresh challenge")
 	assert.False(t, server.Limiter.Blocked("127.0.0.1"))
 }
+
+func TestBootstrap_RefusalLeavesExistingDeviceUntouched(t *testing.T) {
+	s := testStore(t)
+	addONT(t, s.DB, 1, testSerial)
+	server := authServer(t, s)
+	rotate(t, s, server)
+	const crURL = "http://10.12.8.20:7547/cr"
+	key := "001122-HG6143D-" + testSerial
+	require.NoError(t, s.DB.Model(&models.ACSDevice{}).Where("device_key = ?", key).Updates(map[string]any{"cr_url": crURL, "ont_id": nil}).Error)
+	require.NoError(t, s.DB.Where("serial_number = ?", testSerial).Delete(&models.ONT{}).Error)
+
+	assert.Equal(t, http.StatusUnauthorized, statusOfInform(t, bootstrapCPE(t, server), testSerial))
+	d, err := s.DeviceByKey(key)
+	require.NoError(t, err)
+	assert.Equal(t, crURL, d.CRURL, "a refused bootstrap Inform must not repoint the Connection Request")
+}

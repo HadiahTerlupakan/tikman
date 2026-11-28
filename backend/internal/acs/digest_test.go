@@ -91,11 +91,10 @@ func TestDigestGetAgainstServer(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, status)
 }
 
-func TestDigestGetBasicChallenge(t *testing.T) {
+func TestDigestGetRefusesBasicChallenge(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if u, p, ok := r.BasicAuth(); ok && u == "u" && p == "p" {
-			w.WriteHeader(http.StatusOK)
-			return
+		if _, _, ok := r.BasicAuth(); ok {
+			t.Error("the CR password was sent in clear")
 		}
 		w.Header().Set("WWW-Authenticate", `Basic realm="cpe"`)
 		w.WriteHeader(http.StatusUnauthorized)
@@ -103,7 +102,7 @@ func TestDigestGetBasicChallenge(t *testing.T) {
 	defer srv.Close()
 	status, err := DigestGet(context.Background(), srv.Client(), srv.URL, "u", "p")
 	require.NoError(t, err)
-	assert.Equal(t, http.StatusOK, status)
+	assert.Equal(t, http.StatusUnauthorized, status)
 }
 
 func TestAuthLimiter(t *testing.T) {

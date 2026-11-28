@@ -96,8 +96,11 @@ func (b *BootstrapAuth) admitBootstrap(in *Inform, ip string) AuthResult {
 		return AuthRefused
 	}
 	if ontID == nil || b.ontClaimed(*ontID, DeviceKey(in.DeviceID)) {
-		// Recorded so an admin can see what knocked and approve it.
-		_, _, _ = b.Store.UpsertFromInform(in, ip)
+		// Only a new CPE is recorded, for an admin to see and approve: an Inform
+		// that proved only the shared secret never rewrites a known device.
+		if d == nil {
+			_, _, _ = b.Store.UpsertFromInform(in, ip)
+		}
 		return AuthRefused
 	}
 	if !hasCreds {

@@ -7,10 +7,9 @@ import (
 	"strings"
 )
 
-const basicScheme = "basic"
-
 // DigestGet sends a GET to rawURL and, when it is challenged, retries once
-// with user and pass (Digest, or Basic when that is what the CPE asks for).
+// with a Digest answer. A Basic challenge is not answered: over plain HTTP it
+// would hand the CR password to whoever sits at that address.
 // It returns the final status code.
 func DigestGet(ctx context.Context, client *http.Client, rawURL, user, pass string) (int, error) {
 	u, err := url.Parse(rawURL)
@@ -32,11 +31,6 @@ func DigestGet(ctx context.Context, client *http.Client, rawURL, user, pass stri
 
 func answerChallenge(challenge, user, pass, uri string) (string, bool) {
 	scheme, params, _ := strings.Cut(strings.TrimSpace(challenge), " ")
-	if strings.EqualFold(scheme, basicScheme) {
-		req := http.Request{Header: http.Header{}}
-		req.SetBasicAuth(user, pass)
-		return req.Header.Get("Authorization"), true
-	}
 	if !strings.EqualFold(scheme+" ", digestScheme) {
 		return "", false
 	}
