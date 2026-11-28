@@ -16,8 +16,12 @@ import (
 type session struct {
 	id       string
 	conn     string
+	ip       string
 	deviceID uuid.UUID
 	ns       string
+	// handling serialises the requests of one session: a CPE that posts twice
+	// at once must not have both answers applied to the same RPC.
+	handling sync.Mutex
 
 	mu       sync.Mutex
 	lastSeen time.Time
@@ -44,7 +48,7 @@ func (sess *session) idle(now time.Time) bool {
 }
 
 func (s *Server) open(deviceID uuid.UUID, conn, ns string) *session {
-	sess := &session{id: randomHex(16), conn: conn, deviceID: deviceID, ns: ns, lastSeen: time.Now()}
+	sess := &session{id: randomHex(16), conn: conn, ip: hostOf(conn), deviceID: deviceID, ns: ns, lastSeen: time.Now()}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.byID == nil {
@@ -54,13 +58,16 @@ func (s *Server) open(deviceID uuid.UUID, conn, ns string) *session {
 	return sess
 }
 
-// lookup finds the session of a request: by cookie, or for a CPE that keeps
-// no cookies, by its TCP connection. An idle session is ended, not resumed.
+// lookup finds the session of a request: by cookie, from the address that
+// authenticated it, or for a CPE that keeps no cookies, by its TCP
+// connection. An idle session is ended, not resumed.
 func (s *Server) lookup(r *http.Request) *session {
 	s.mu.Lock()
 	var sess *session
 	if c, err := r.Cookie(sessionCookie); err == nil {
-		sess = s.byID[c.Value]
+		if byCookie := s.byID[c.Value]; byCookie != nil && byCookie.ip == remoteIP(r) {
+			sess = byCookie
+		}
 	}
 	if sess == nil {
 		sess = s.byConn[r.RemoteAddr]

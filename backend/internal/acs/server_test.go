@@ -2,7 +2,9 @@ package acs
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -234,4 +236,53 @@ func TestSession_MethodNotAllowed(t *testing.T) {
 	require.NoError(t, err)
 	resp.Body.Close()
 	assert.Equal(t, http.StatusMethodNotAllowed, resp.StatusCode)
+}
+
+func TestSession_CookieFromOtherIPRejected(t *testing.T) {
+	s := testStore(t)
+	server := newServer(t, s)
+	cpe := newFakeCPE(t, server, true)
+	resp := cpe.post(t, informXML(testSerial))
+	require.Equal(t, "InformResponse", readRequest(t, resp).Name)
+	var cookie *http.Cookie
+	for _, c := range resp.Cookies() {
+		if c.Name == sessionCookie {
+			cookie = c
+		}
+	}
+	require.NotNil(t, cookie)
+
+	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(""))
+	req.RemoteAddr = "10.9.9.9:4000"
+	req.AddCookie(cookie)
+	rec := httptest.NewRecorder()
+	server.ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusBadRequest, rec.Code, "a session is only continued from the address that authenticated it")
+}
+
+func TestSession_ConcurrentPostsOneSession(t *testing.T) {
+	s := testStore(t)
+	d := deviceWithTask(t, s, models.ACSTaskReboot, nil)
+	server := newServer(t, s)
+	cpe := newFakeCPE(t, server, true)
+	require.Equal(t, "InformResponse", readRequest(t, cpe.post(t, informXML(testSerial))).Name)
+	require.Equal(t, "Reboot", readRequest(t, cpe.post(t, "")).Name)
+
+	var wg sync.WaitGroup
+	codes := make(chan int, 8)
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			resp := cpe.send(t, wrapBody(DefaultNamespace, `<cwmp:RebootResponse/>`), "")
+			resp.Body.Close()
+			codes <- resp.StatusCode
+		}()
+	}
+	wg.Wait()
+	close(codes)
+	for code := range codes {
+		assert.NotEqual(t, http.StatusInternalServerError, code)
+	}
+	assert.Equal(t, models.ACSTaskDone, taskOf(t, s, d.ID).Status)
 }

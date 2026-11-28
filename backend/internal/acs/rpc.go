@@ -182,7 +182,7 @@ func (s *Server) apply(sess *session, body any) error {
 		sess.mu.Lock()
 		task := sess.task
 		sess.mu.Unlock()
-		if task.Kind == models.ACSTaskRotateCredentials {
+		if task != nil && task.Kind == models.ACSTaskRotateCredentials {
 			return completeRotation(s.Store, task)
 		}
 	}
@@ -198,12 +198,18 @@ func (s *Server) advance(sess *session) {
 		return
 	}
 	task := sess.takeTask()
+	if task == nil {
+		return
+	}
 	if err := s.Store.FinishTask(task.ID); err != nil {
 		s.Logger.Error("Finishing task", zap.String("task", task.ID.String()), zap.Error(err))
 	}
 }
 
 func (s *Server) failTask(sess *session, task *models.ACSTask, code, msg string, retry bool) {
+	if task == nil {
+		return
+	}
 	sess.mu.Lock()
 	sess.retried = append(sess.retried, task.ID)
 	sess.mu.Unlock()

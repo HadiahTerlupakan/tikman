@@ -154,6 +154,8 @@ func (s *Server) deviceBusy(key, conn string) bool {
 }
 
 func (s *Server) continueSession(w http.ResponseWriter, sess *session, env *Envelope) {
+	sess.handling.Lock()
+	defer sess.handling.Unlock()
 	sess.touch()
 	if env != nil {
 		switch env.Body.(type) {
@@ -186,10 +188,12 @@ func (s *Server) nextID(sess *session) string {
 	return strconv.Itoa(sess.lastID)
 }
 
-func remoteIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
+func remoteIP(r *http.Request) string { return hostOf(r.RemoteAddr) }
+
+func hostOf(addr string) string {
+	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
-		return r.RemoteAddr
+		return addr
 	}
 	return host
 }
