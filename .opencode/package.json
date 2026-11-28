@@ -7,5 +7,10 @@
   },
   "devDependencies": {
     "unique-names-generator": "4.7.1"
+  },
+  "overrides": {
+    "effect": "4.0.0-beta.103",
+    "zod": "^4.6.6",
+    "toml": "^5.0.1"
   }
 }

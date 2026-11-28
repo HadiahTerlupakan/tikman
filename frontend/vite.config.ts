@@ -14,14 +14,22 @@ export default defineConfig({
     // The antd vendor chunk alone is ~1.3 MB and is needed on first paint, so it
     // cannot be split or deferred any further.
     chunkSizeWarningLimit: 1300,
-    rollupOptions: {
+    rolldownOptions: {
       output: {
         // Split the three heaviest dependency trees out of the entry chunk so a
         // change to app code does not invalidate all of them in the browser cache.
-        manualChunks: {
-          react: ["react", "react-dom", "react-router-dom"],
-          antd: ["antd", "@ant-design/icons", "@ant-design/pro-components"],
-          charts: ["recharts"],
+        codeSplitting: {
+          groups: [
+            {
+              name: "react",
+              test: /node_modules[\\/](react|react-dom|react-router|react-router-dom)[\\/]/,
+            },
+            {
+              name: "antd",
+              test: /node_modules[\\/](antd|@ant-design[\\/](icons|pro-components))[\\/]/,
+            },
+            { name: "charts", test: /node_modules[\\/]recharts[\\/]/ },
+          ],
         },
       },
     },
