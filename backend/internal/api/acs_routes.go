@@ -23,5 +23,8 @@ func (h *handlers) registerACSRoutes(api *gin.RouterGroup, authenticated gin.Han
 		devices.POST("/:id/refresh", operator, h.acsHandler.Act(services.ACSActionRefresh))
 		devices.POST("/:id/reboot", operator, h.acsHandler.Act(services.ACSActionReboot))
 		devices.POST("/:id/wifi/:index", operator, h.acsHandler.SetWiFi)
+		devices.POST("/:id/wan", operator, h.acsHandler.AddWAN)
+		devices.PUT("/:id/wan", operator, h.acsHandler.UpdateWAN)
+		devices.DELETE("/:id/wan", operator, h.acsHandler.DeleteWAN)
 	}
 }

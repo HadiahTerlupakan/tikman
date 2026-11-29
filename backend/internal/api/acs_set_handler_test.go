@@ -14,12 +14,16 @@ import (
 )
 
 func (e acsEnv) post(role models.UserRole, path, body string) *httptest.ResponseRecorder {
+	return e.send(role, http.MethodPost, path, body)
+}
+
+func (e acsEnv) send(role models.UserRole, method, path, body string) *httptest.ResponseRecorder {
 	h := &handlers{acsHandler: NewACSHandler(e.svc)}
 	router := gin.New()
 	pass := func(c *gin.Context) { c.Set("user_id", uuid.New()); c.Set("user_role", role) }
 	h.registerACSRoutes(router.Group("/api/v1"), pass)
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, path, bytes.NewBufferString(body))
+	req := httptest.NewRequest(method, path, bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", "application/json")
 	router.ServeHTTP(rec, req)
 	return rec
