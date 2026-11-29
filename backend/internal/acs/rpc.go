@@ -206,7 +206,9 @@ func (s *Server) apply(sess *session, body any) error {
 	case *GetParameterNamesResponse:
 		return s.Store.SaveNames(sess.deviceID, b.Params)
 	case *GetParameterValuesResponse:
-		return s.Store.SaveValues(sess.deviceID, b.Params)
+		if get, ok := s.currentRPC(sess).(*GetParameterValues); ok {
+			return s.Store.SaveValuesPruned(sess.deviceID, get.Names, b.Params)
+		}
 	case *SetParameterValuesResponse:
 		sess.mu.Lock()
 		task := sess.task
