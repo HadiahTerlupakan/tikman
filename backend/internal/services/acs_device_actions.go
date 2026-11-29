@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"github.com/google/uuid"
@@ -23,9 +24,10 @@ const (
 
 const acsAuditResource = "acs_device"
 
-// acsActionTasks maps each action to the task it queues; summon queues none.
+// acsActionTasks maps each action to the task it queues; taskFor may turn
+// summon's get into a refresh.
 var acsActionTasks = map[ACSAction]models.ACSTaskKind{
-	ACSActionSummon:  "",
+	ACSActionSummon:  models.ACSTaskGet,
 	ACSActionRefresh: models.ACSTaskRefresh,
 	ACSActionReboot:  models.ACSTaskReboot,
 }
@@ -38,7 +40,17 @@ var (
 	ErrACSUnknownAction = errors.New("unknown acs action")
 )
 
-// ACSActionResult is the queued task (nil for summon) and whether acsd was
+// summonNames are the TR-098 subtrees the device page shows, read on a summon
+// instead of the whole tree.
+var summonNames = []string{
+	"InternetGatewayDevice.DeviceInfo.UpTime",
+	"InternetGatewayDevice.WANDevice.",
+	"InternetGatewayDevice.LANDevice.1.WLANConfiguration.",
+	"InternetGatewayDevice.LANDevice.1.Hosts.",
+	"InternetGatewayDevice.LANDevice.1.LANEthernetInterfaceConfig.",
+}
+
+// ACSActionResult is the queued task and whether acsd was
 // asked to wake the device now. Woken false means it runs at the next inform.
 type ACSActionResult struct {
 	Task  *models.ACSTask `json:"task,omitempty"`
@@ -55,11 +67,14 @@ func (s *ACSDeviceService) Act(ctx context.Context, id uuid.UUID, action ACSActi
 	}
 	res := &ACSActionResult{}
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := lockActive(tx, id); err != nil || kind == "" {
+		if err := lockActive(tx, id); err != nil {
 			return err
 		}
-		var err error
-		res.Task, err = queueOnce(tx, id, kind, actor)
+		kind, payload, err := taskFor(tx, id, kind)
+		if err != nil {
+			return err
+		}
+		res.Task, err = queueOnce(tx, id, kind, payload, actor)
 		return err
 	})
 	if err != nil {
@@ -97,7 +112,33 @@ func (s *ACSDeviceService) audited(ctx context.Context, res *ACSActionResult, ac
 	return res
 }
 
-func queueOnce(tx *gorm.DB, id uuid.UUID, kind models.ACSTaskKind, actor uuid.UUID) (*models.ACSTask, error) {
+// taskFor turns summon's get into the names it reads, or into a full refresh
+// when the stored tree has none of them (never refreshed, or TR-181).
+func taskFor(tx *gorm.DB, id uuid.UUID, kind models.ACSTaskKind) (models.ACSTaskKind, []byte, error) {
+	if kind != models.ACSTaskGet {
+		return kind, nil, nil
+	}
+	var names []string
+	for _, name := range summonNames {
+		var n int64
+		err := tx.Model(&models.ACSParameter{}).
+			Where(`device_id = ? AND (path = ? OR path LIKE ? ESCAPE '\')`, id, name, likeEscaper.Replace(name)+"%").
+			Limit(1).Count(&n).Error
+		if err != nil {
+			return "", nil, err
+		}
+		if n > 0 {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return models.ACSTaskRefresh, nil, nil
+	}
+	payload, err := json.Marshal(map[string][]string{"names": names})
+	return kind, payload, err
+}
+
+func queueOnce(tx *gorm.DB, id uuid.UUID, kind models.ACSTaskKind, payload []byte, actor uuid.UUID) (*models.ACSTask, error) {
 	var pending models.ACSTask
 	err := tx.Omit("payload").Where("device_id = ? AND kind = ? AND status IN ?", id, kind,
 		[]models.ACSTaskStatus{models.ACSTaskQueued, models.ACSTaskSent}).
@@ -108,6 +149,6 @@ func queueOnce(tx *gorm.DB, id uuid.UUID, kind models.ACSTaskKind, actor uuid.UU
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err
 	}
-	task := &models.ACSTask{DeviceID: id, Kind: kind, Status: models.ACSTaskQueued, CreatedBy: &actor}
+	task := &models.ACSTask{DeviceID: id, Kind: kind, Status: models.ACSTaskQueued, Payload: payload, CreatedBy: &actor}
 	return task, tx.Create(task).Error
 }

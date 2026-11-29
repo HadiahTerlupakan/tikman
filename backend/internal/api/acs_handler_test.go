@@ -62,11 +62,17 @@ func TestACSRoutes_ViewerCannotReboot(t *testing.T) {
 	assert.Zero(t, n)
 }
 
-func TestACSRoutes_ViewerCanSummon(t *testing.T) {
-	e := newACSEnv(t)
-	id := e.device(t, models.ACSStateActive)
-	rec := e.do(models.UserRoleViewer, http.MethodPost, "/api/v1/acs/devices/"+id.String()+"/summon")
-	assert.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())
+func TestACSRoutes_ViewerAndCSCanSummon(t *testing.T) {
+	for _, role := range []models.UserRole{models.UserRoleViewer, models.UserRoleCS} {
+		t.Run(string(role), func(t *testing.T) {
+			e := newACSEnv(t)
+			id := e.device(t, models.ACSStateActive)
+			require.NoError(t, e.db.Create(&models.ACSParameter{DeviceID: id, Path: "InternetGatewayDevice.DeviceInfo.UpTime", Value: "42", UpdatedAt: time.Now()}).Error)
+			rec := e.do(role, http.MethodPost, "/api/v1/acs/devices/"+id.String()+"/summon")
+			require.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())
+			assert.Contains(t, rec.Body.String(), `"kind":"get"`)
+		})
+	}
 }
 
 func TestACSRoutes_TechnicianReboots(t *testing.T) {

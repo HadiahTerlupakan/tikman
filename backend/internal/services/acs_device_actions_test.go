@@ -2,7 +2,9 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -51,19 +53,93 @@ func TestAct_RefreshQueuesAndWakes(t *testing.T) {
 	assert.Equal(t, d.ID, *logs[0].ResourceID)
 }
 
-func TestAct_SummonOnlyWakes(t *testing.T) {
+func getNames(t *testing.T, task models.ACSTask) []string {
+	t.Helper()
+	var p struct {
+		Names []string `json:"names"`
+	}
+	require.NoError(t, json.Unmarshal(task.Payload, &p))
+	return p.Names
+}
+
+// A summon reads only the subtrees the page shows, and only those the stored
+// tree has: a GetParameterValues of a missing path faults the whole task.
+func TestAct_SummonQueuesLightReadOfExistingSubtrees(t *testing.T) {
 	svc, db, w := newACSTestService(t)
 	d := seedACSDevice(t, db, "TEST00000011", time.Minute, models.ACSStateActive)
+	var params []models.ACSParameter
+	for _, p := range zteF609Params() {
+		if !strings.Contains(p.Path, ".Hosts.") {
+			params = append(params, p)
+		}
+	}
+	seedACSParams(t, db, d.ID, params)
 
 	res, err := svc.Act(context.Background(), d.ID, ACSActionSummon, uuid.New())
 	require.NoError(t, err)
-	assert.Nil(t, res.Task)
 	assert.True(t, res.Woken)
-	assert.Empty(t, acsTasks(t, db, d.ID))
+	require.NotNil(t, res.Task)
+	tasks := acsTasks(t, db, d.ID)
+	require.Len(t, tasks, 1)
+	assert.Equal(t, models.ACSTaskGet, tasks[0].Kind)
+	assert.Equal(t, res.Task.ID, tasks[0].ID)
+	assert.Equal(t, []string{
+		"InternetGatewayDevice.DeviceInfo.UpTime",
+		"InternetGatewayDevice.WANDevice.",
+		"InternetGatewayDevice.LANDevice.1.WLANConfiguration.",
+		"InternetGatewayDevice.LANDevice.1.LANEthernetInterfaceConfig.",
+	}, getNames(t, tasks[0]))
 	assert.Len(t, w.ids, 1)
 	logs := acsAudits(t, db)
 	require.Len(t, logs, 1)
 	assert.Equal(t, "acs_summon", logs[0].Action)
+}
+
+func TestAct_SummonWithoutStoredTreeQueuesRefresh(t *testing.T) {
+	svc, db, _ := newACSTestService(t)
+	d := seedACSDevice(t, db, "TEST00000017", time.Minute, models.ACSStateActive)
+
+	res, err := svc.Act(context.Background(), d.ID, ACSActionSummon, uuid.New())
+	require.NoError(t, err)
+	require.NotNil(t, res.Task)
+	tasks := acsTasks(t, db, d.ID)
+	require.Len(t, tasks, 1)
+	assert.Equal(t, models.ACSTaskRefresh, tasks[0].Kind)
+}
+
+func TestAct_DoubleSummonReturnsSameTask(t *testing.T) {
+	svc, db, _ := newACSTestService(t)
+	d := seedF609(t, db, models.ACSStateActive)
+
+	first, err := svc.Act(context.Background(), d.ID, ACSActionSummon, uuid.New())
+	require.NoError(t, err)
+	second, err := svc.Act(context.Background(), d.ID, ACSActionSummon, uuid.New())
+	require.NoError(t, err)
+	assert.Len(t, acsTasks(t, db, d.ID), 1)
+	assert.Equal(t, first.Task.ID, second.Task.ID)
+}
+
+func TestAct_SummonQuarantinedRefused(t *testing.T) {
+	svc, db, w := newACSTestService(t)
+	d := seedF609(t, db, models.ACSStateQuarantined)
+
+	_, err := svc.Act(context.Background(), d.ID, ACSActionSummon, uuid.New())
+	assert.ErrorIs(t, err, ErrACSDeviceNotActive)
+	assert.Empty(t, acsTasks(t, db, d.ID))
+	assert.Empty(t, w.ids)
+}
+
+func TestAct_SummonWakeFailureStillQueues(t *testing.T) {
+	svc, db, w := newACSTestService(t)
+	w.err = errors.New("redis: connection refused")
+	d := seedF609(t, db, models.ACSStateActive)
+
+	res, err := svc.Act(context.Background(), d.ID, ACSActionSummon, uuid.New())
+	require.NoError(t, err)
+	assert.False(t, res.Woken)
+	require.NotNil(t, res.Task)
+	assert.Equal(t, models.ACSTaskGet, res.Task.Kind)
+	assert.Len(t, acsTasks(t, db, d.ID), 1)
 }
 
 func TestAct_DuplicateRebootReturnsQueuedTask(t *testing.T) {
