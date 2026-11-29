@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Button, Card, Col, Descriptions, Row, Table, Typography } from "antd";
-import type { AcsSummary, AcsWan, AcsWifi } from "@/domain/entities";
-import { AcsPppoeModal } from "./AcsPppoeModal";
+import type { AcsSummary, AcsWifi } from "@/domain/entities";
+import { AcsWanCard } from "./AcsWanCard";
 import { AcsWifiModal } from "./AcsWifiModal";
 import { NOT_AVAILABLE, formatDbm } from "./acsFormat";
 
@@ -33,9 +33,8 @@ export function AcsSummaryTab(props: {
   canOperate: boolean;
 }) {
   const { summary, deviceId, canOperate } = props;
-  const { wan, wifi, hosts, optical } = summary;
+  const { wifi, hosts, optical } = summary;
   const [editWifi, setEditWifi] = useState<AcsWifi | null>(null);
-  const [editWan, setEditWan] = useState<AcsWan | null>(null);
   const columns = canOperate
     ? [
         ...wifiColumns,
@@ -54,45 +53,11 @@ export function AcsSummaryTab(props: {
     <>
       <Row gutter={[16, 16]}>
         <Col xs={24} lg={12}>
-          <Card size="small" title="WAN">
-            {wan.length === 0 ? (
-              <Empty />
-            ) : (
-              wan.map((w) => (
-                <Descriptions
-                  key={w.path}
-                  size="small"
-                  column={1}
-                  title={w.name || w.kind.toUpperCase()}
-                  extra={
-                    canOperate &&
-                    w.kind === "ppp" &&
-                    w.username &&
-                    !/TR069/i.test(w.name) && (
-                      <Button size="small" onClick={() => setEditWan(w)}>
-                        Ubah PPPoE
-                      </Button>
-                    )
-                  }
-                >
-                  {w.username && (
-                    <Descriptions.Item label="User PPPoE">
-                      {w.username}
-                    </Descriptions.Item>
-                  )}
-                  <Descriptions.Item label="Status">
-                    {w.status}
-                  </Descriptions.Item>
-                  <Descriptions.Item label="IP">
-                    {w.ip || "—"}
-                  </Descriptions.Item>
-                  <Descriptions.Item label="VLAN">
-                    {w.vlan || "—"}
-                  </Descriptions.Item>
-                </Descriptions>
-              ))
-            )}
-          </Card>
+          <AcsWanCard
+            summary={summary}
+            deviceId={deviceId}
+            canOperate={canOperate}
+          />
         </Col>
         <Col xs={24} lg={12}>
           <Card size="small" title="Optik">
@@ -153,13 +118,6 @@ export function AcsSummaryTab(props: {
           deviceId={deviceId}
           wifi={editWifi}
           onClose={() => setEditWifi(null)}
-        />
-      )}
-      {editWan && (
-        <AcsPppoeModal
-          deviceId={deviceId}
-          wan={editWan}
-          onClose={() => setEditWan(null)}
         />
       )}
     </>

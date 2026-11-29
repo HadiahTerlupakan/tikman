@@ -19,6 +19,9 @@ export interface AcsDeviceRow {
   rxDbm?: number;
 }
 
+export type AcsWanType = "pppoe" | "ipoe";
+export type AcsWanMode = "route" | "bridge";
+
 export interface AcsWan {
   path: string;
   name: string;
@@ -28,6 +31,21 @@ export interface AcsWan {
   username: string;
   vlan: string;
   uptimeSeconds?: number;
+  enabled: boolean;
+  mode: AcsWanMode;
+  service: string;
+  nat: boolean;
+  priority: number;
+  vlanEnabled: boolean;
+  // Labels the form offers: "LAN1".., "SSID1"..
+  bind: string[];
+  addressing: string;
+  mask: string;
+  gateway: string;
+  dns: string[];
+  mtu: number;
+  // The management connection: never edited, deleted or shared a VLAN with.
+  tr069: boolean;
 }
 
 export interface AcsWifi {
@@ -63,6 +81,7 @@ export interface AcsSummary {
   wifi: AcsWifi[];
   hosts: AcsHost[];
   optical?: AcsOptical;
+  lanPorts: number;
 }
 
 export interface AcsTask {
@@ -112,9 +131,25 @@ export interface AcsWifiChange {
   enabled?: boolean;
 }
 
-export interface AcsPppoeChange {
-  // The PPP connection's path, as the summary names it.
-  path: string;
+// Mirrors the api's ACSWanSpec; path is set only on an edit.
+export interface AcsWanSpec {
+  path?: string;
+  type: AcsWanType;
+  mode: AcsWanMode;
+  name: string;
+  enabled: boolean;
+  vlanId: number;
+  priority: number;
+  service: string;
+  nat: boolean;
   username: string;
+  // Omitted on an edit when unchanged.
   password?: string;
+  addressing: string;
+  ip: string;
+  mask: string;
+  gateway: string;
+  dns: string[];
+  mtu: number;
+  bind: string[];
 }

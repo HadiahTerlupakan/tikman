@@ -6,7 +6,7 @@ import type {
   AcsDeviceDetail,
   AcsDeviceRow,
   AcsParameter,
-  AcsPppoeChange,
+  AcsWanSpec,
   AcsWifiChange,
 } from "@/domain/entities";
 
@@ -42,8 +42,19 @@ export class AcsDeviceRepository {
     ).data;
   }
 
-  async setPppoe(id: string, change: AcsPppoeChange): Promise<AcsActionResult> {
-    return (await apiClient.post(API_ENDPOINTS.ACS_DEVICE_PPPOE(id), change))
-      .data;
+  async addWan(id: string, spec: AcsWanSpec): Promise<AcsActionResult> {
+    return (await apiClient.post(API_ENDPOINTS.ACS_DEVICE_WAN(id), spec)).data;
+  }
+
+  async updateWan(id: string, spec: AcsWanSpec): Promise<AcsActionResult> {
+    return (await apiClient.put(API_ENDPOINTS.ACS_DEVICE_WAN(id), spec)).data;
+  }
+
+  async deleteWan(id: string, path: string): Promise<AcsActionResult> {
+    return (
+      await apiClient.delete(API_ENDPOINTS.ACS_DEVICE_WAN(id), {
+        params: { path },
+      })
+    ).data;
   }
 }

@@ -92,7 +92,7 @@ export const API_ENDPOINTS = {
   ACS_DEVICE_PARAMETERS: (id: string) => `/api/v1/acs/devices/${id}/parameters`,
   ACS_DEVICE_WIFI: (id: string, index: number) =>
     `/api/v1/acs/devices/${id}/wifi/${index}`,
-  ACS_DEVICE_PPPOE: (id: string) => `/api/v1/acs/devices/${id}/pppoe`,
+  ACS_DEVICE_WAN: (id: string) => `/api/v1/acs/devices/${id}/wan`,
   ACS_DEVICE_ACTION: (id: string, action: string) =>
     `/api/v1/acs/devices/${id}/${action}`,
 

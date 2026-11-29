@@ -17,6 +17,19 @@ const fullSummary: AcsDeviceDetail["summary"] = {
       ip: "10.10.9.9",
       username: "pelanggan-001",
       vlan: "217",
+      enabled: true,
+      mode: "route",
+      service: "INTERNET",
+      nat: true,
+      priority: 0,
+      vlanEnabled: true,
+      bind: [],
+      addressing: "",
+      mask: "",
+      gateway: "",
+      dns: [],
+      mtu: 1492,
+      tr069: false,
     },
   ],
   wifi: [
@@ -52,6 +65,7 @@ const fullSummary: AcsDeviceDetail["summary"] = {
     },
   ],
   optical: { rxDbm: -20.36, txDbm: 2.41, temperatureC: 40.43, voltageV: 3.244 },
+  lanPorts: 4,
 };
 
 const state = vi.hoisted(() => ({
@@ -106,6 +120,7 @@ vi.mock("@/application/hooks/useAcsDevices", () => ({
     return { isLoading: false, data: state.params };
   },
   useAcsAction: () => ({ mutate: state.mutate, isPending: false }),
+  useAcsDeleteWan: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 
 function renderAs(role: UserRole) {
@@ -147,7 +162,7 @@ describe("AcsDeviceDetailPage", () => {
   });
 
   it("shows tidak tersedia for an empty summary", () => {
-    state.detail = makeDetail({ wan: [], wifi: [], hosts: [] });
+    state.detail = makeDetail({ wan: [], wifi: [], hosts: [], lanPorts: 0 });
     renderAs(UserRole.VIEWER);
     expect(screen.getAllByText("tidak tersedia").length).toBeGreaterThanOrEqual(
       4,
