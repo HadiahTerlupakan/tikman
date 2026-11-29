@@ -92,9 +92,21 @@ func (s *Store) FailTask(id uuid.UUID, code, msg string, retry bool) error {
 }
 
 // RequeueSent puts back tasks a stopped acsd had sent but never saw answered.
+// An add_object is failed instead: its AddObject may have made an instance,
+// and a replay would make a second.
 func (s *Store) RequeueSent() (int64, error) {
-	res := s.DB.Model(&models.ACSTask{}).Where("status = ?", models.ACSTaskSent).Update("status", models.ACSTaskQueued)
-	return res.RowsAffected, res.Error
+	var n int64
+	err := s.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&models.ACSTask{}).
+			Where("status = ? AND kind = ?", models.ACSTaskSent, models.ACSTaskAddObject).
+			Updates(map[string]any{"status": models.ACSTaskFailed, "fault_string": addUnanswered + " (acsd restarted)", "done_at": time.Now()}).Error; err != nil {
+			return err
+		}
+		res := tx.Model(&models.ACSTask{}).Where("status = ?", models.ACSTaskSent).Update("status", models.ACSTaskQueued)
+		n = res.RowsAffected
+		return res.Error
+	})
+	return n, err
 }
 
 // CancelQueued expires a device's queued tasks of kind, once they are moot.

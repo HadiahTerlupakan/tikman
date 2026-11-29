@@ -181,9 +181,7 @@ func (s *Server) handleResponse(sess *session, body any) {
 		return
 	}
 	if f, ok := body.(*Fault); ok {
-		if !sess.rollBack(f) {
-			s.failCurrent(sess, f.Code, f.String, !noRetryFaults[f.Code])
-		}
+		s.handleFault(sess, rpc, f)
 		return
 	}
 	if reflect.TypeOf(body) != expectedResponse[reflect.TypeOf(rpc)] {

@@ -58,10 +58,16 @@ Session behaviour:
 4. If step 2 faults: DeleteObject `path + N + "."` in the same session (rollback,
    best effort), then the task fails with the SPV fault code and string.
    An AddObject fault fails the task as today.
+5. Once the AddObject is sent, an add_object is never sent again: a session
+   that ends before the answer, or an acsd restart (`RequeueSent`), fails the
+   task with "AddObject terkirim tanpa jawaban; periksa daftar WAN di ONT
+   sebelum menambah lagi". Only a fault answered to the AddObject itself
+   follows the normal retry rules, since then nothing was made.
 
 `delete_object` (existing, payload `{"path": "...WANPPPConnection.3."}`): on
-DeleteObjectResponse, delete the stored `acs_parameters` rows whose path
-starts with `path`.
+DeleteObjectResponse, or a 9005 fault (the object is already gone, as on a
+retried delete), delete the stored `acs_parameters` rows whose path starts
+with `path`; the task is done.
 
 `set` (existing) is used for edits.
 

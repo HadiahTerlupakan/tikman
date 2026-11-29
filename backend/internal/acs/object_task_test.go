@@ -2,6 +2,7 @@ package acs
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -176,4 +177,48 @@ func TestSession_DeleteObjectDropsStoredSubtree(t *testing.T) {
 			assert.Equal(t, models.ACSTaskDone, taskOf(t, s, d.ID).Status)
 		})
 	}
+}
+
+// An AddObject sent but never answered may have made the instance, so a
+// session that ends there must not let the next one add a second.
+func TestSweepFailsUnansweredAddObject(t *testing.T) {
+	s := testStore(t)
+	d := deviceWithTask(t, s, models.ACSTaskAddObject, map[string]any{"path": pppTable})
+	server := newServer(t, s)
+	cpe := newFakeCPE(t, server, true)
+	require.Equal(t, "InformResponse", readRequest(t, cpe.post(t, informXML(testSerial))).Name)
+	require.Equal(t, "AddObject", readRequest(t, cpe.post(t, "")).Name)
+
+	server.Sweep(time.Now().Add(sessionIdle + time.Second))
+	task := taskOf(t, s, d.ID)
+	assert.Equal(t, models.ACSTaskFailed, task.Status)
+	assert.Contains(t, task.FaultString, "periksa daftar WAN")
+}
+
+// A fault to the AddObject itself means the CPE made nothing: it retries.
+func TestSession_AddObjectFaultRetries(t *testing.T) {
+	s := testStore(t)
+	d := deviceWithTask(t, s, models.ACSTaskAddObject, map[string]any{"path": pppTable})
+	cpe := newFakeCPE(t, newServer(t, s), true)
+	cpe.script = func(acsRequest) string {
+		return `<soap:Fault><faultcode>Server</faultcode><faultstring>CWMP fault</faultstring><detail><cwmp:Fault><FaultCode>9001</FaultCode><FaultString>Request denied</FaultString></cwmp:Fault></detail></soap:Fault>`
+	}
+	assert.Equal(t, []string{"AddObject"}, cpe.run(t, informXML(testSerial)))
+	assert.Equal(t, models.ACSTaskQueued, taskOf(t, s, d.ID).Status)
+}
+
+// A retried delete finds the object gone (9005): the stored copy goes too.
+func TestSession_DeleteObjectAlreadyGone(t *testing.T) {
+	s := testStore(t)
+	d := deviceWithTask(t, s, models.ACSTaskDeleteObject, map[string]any{"path": pppInstance})
+	require.NoError(t, s.SaveValues(d.ID, []ParamValue{{Name: pppInstance + "Username", Value: "u"}}))
+	cpe := newFakeCPE(t, newServer(t, s), true)
+	cpe.script = func(acsRequest) string {
+		return `<soap:Fault><faultcode>Client</faultcode><faultstring>CWMP fault</faultstring><detail><cwmp:Fault><FaultCode>9005</FaultCode><FaultString>Invalid parameter name</FaultString></cwmp:Fault></detail></soap:Fault>`
+	}
+	assert.Equal(t, []string{"DeleteObject"}, cpe.run(t, informXML(testSerial)))
+	var n int64
+	require.NoError(t, s.DB.Model(&models.ACSParameter{}).Where("device_id = ? AND path LIKE ?", d.ID, pppInstance+"%").Count(&n).Error)
+	assert.Zero(t, n)
+	assert.Equal(t, models.ACSTaskDone, taskOf(t, s, d.ID).Status)
 }

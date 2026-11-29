@@ -3,10 +3,20 @@ package acs
 import (
 	"errors"
 	"strconv"
+
+	"github.com/tikman/olt-provisioning/internal/models"
 )
 
 // errNoInstance is an AddObjectResponse that does not say what it made.
 var errNoInstance = errors.New("acs: AddObjectResponse carries no instance number")
+
+const (
+	// addUnanswered fails an add_object whose AddObject may have made an
+	// instance nobody saw; the operator, not a retry, decides what is next.
+	addUnanswered = "AddObject terkirim tanpa jawaban; periksa daftar WAN di ONT sebelum menambah lagi"
+	// faultInvalidName is the CWMP fault for a path the CPE does not have.
+	faultInvalidName = "9005"
+)
 
 // followAdd queues, behind the AddObject in flight, the SetParameterValues
 // that configures instance n and the GetParameterValues that stores it, so
@@ -70,11 +80,54 @@ func (s *Server) finishRollback(sess *session, body any) bool {
 	return true
 }
 
-// failCurrent fails the task in flight. Once its AddObject has made an
-// instance it is not retried, since the retry would make another.
+// handleFault answers a CWMP fault to the RPC in flight.
+func (s *Server) handleFault(sess *session, rpc any, f *Fault) {
+	switch del := rpc.(type) {
+	case *AddObject:
+		// The CPE refused the AddObject, so it made nothing and a retry is safe.
+		s.failTask(sess, sess.takeTask(), f.Code, f.String, !noRetryFaults[f.Code])
+		return
+	case *DeleteObject:
+		if f.Code == faultInvalidName && sess.taskKind() == models.ACSTaskDeleteObject {
+			s.goneAlready(sess, del)
+			return
+		}
+	}
+	if !sess.rollBack(f) {
+		s.failCurrent(sess, f.Code, f.String, !noRetryFaults[f.Code])
+	}
+}
+
+// goneAlready finishes a delete whose object the CPE no longer has, as when
+// a retried delete follows one whose answer was lost: nothing else would
+// ever prune the stored copy, since a refresh only upserts.
+func (s *Server) goneAlready(sess *session, del *DeleteObject) {
+	if err := s.Store.DeleteSubtree(sess.deviceID, del.Path); err != nil {
+		s.failCurrent(sess, "", err.Error(), true)
+		return
+	}
+	s.advance(sess)
+}
+
+// failCurrent fails the task in flight. Once its AddObject is sent the task
+// is not retried, since the retry could make a second instance; a fault to
+// the AddObject itself goes through handleFault instead.
 func (s *Server) failCurrent(sess *session, code, msg string, retry bool) {
+	_, adding := s.currentRPC(sess).(*AddObject)
 	sess.mu.Lock()
 	made := sess.added != ""
 	sess.mu.Unlock()
-	s.failTask(sess, sess.takeTask(), code, msg, retry && !made)
+	if adding {
+		msg = addUnanswered + " (" + msg + ")"
+	}
+	s.failTask(sess, sess.takeTask(), code, msg, retry && !made && !adding)
+}
+
+func (sess *session) taskKind() models.ACSTaskKind {
+	sess.mu.Lock()
+	defer sess.mu.Unlock()
+	if sess.task == nil {
+		return ""
+	}
+	return sess.task.Kind
 }

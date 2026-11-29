@@ -216,6 +216,23 @@ func TestRequeueSent(t *testing.T) {
 	require.NotNil(t, task, "a task left sent by a stopped acsd runs again")
 }
 
+// A replayed AddObject could make a second instance, so a restart fails it.
+func TestRequeueSentFailsAddObject(t *testing.T) {
+	s := testStore(t)
+	d, _, _ := s.UpsertFromInform(hsgqInform(), "10.0.0.1")
+	require.NoError(t, s.Enqueue(d.ID, models.ACSTaskAddObject, map[string]string{"path": "InternetGatewayDevice.X."}))
+	_, err := s.NextTask(d.ID)
+	require.NoError(t, err)
+
+	n, err := s.RequeueSent()
+	require.NoError(t, err)
+	assert.Zero(t, n)
+	var task models.ACSTask
+	require.NoError(t, s.DB.First(&task, "device_id = ?", d.ID).Error)
+	assert.Equal(t, models.ACSTaskFailed, task.Status)
+	assert.Contains(t, task.FaultString, "periksa daftar WAN")
+}
+
 func TestPurgeEvents(t *testing.T) {
 	s := testStore(t)
 	d, _, _ := s.UpsertFromInform(hsgqInform(), "10.0.0.1")
