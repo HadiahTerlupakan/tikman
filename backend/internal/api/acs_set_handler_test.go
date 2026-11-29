@@ -43,11 +43,10 @@ func TestACSSetRoutes_ViewerAndCSCannotSet(t *testing.T) {
 	id := e.f609(t).String()
 	for _, role := range []models.UserRole{models.UserRoleViewer, models.UserRoleCS} {
 		assert.Equal(t, http.StatusForbidden, e.post(role, "/api/v1/acs/devices/"+id+"/wifi/1", `{"ssid":"x"}`).Code)
-		assert.Equal(t, http.StatusForbidden, e.post(role, "/api/v1/acs/devices/"+id+"/pppoe", `{"username":"u"}`).Code)
 	}
 }
 
-func TestACSSetRoutes_TechnicianSetsWiFiAndPPPoE(t *testing.T) {
+func TestACSSetRoutes_TechnicianSetsWiFi(t *testing.T) {
 	e := newACSEnv(t)
 	id := e.f609(t).String()
 	rec := e.post(models.UserRoleTechnician, "/api/v1/acs/devices/"+id+"/wifi/1", `{"ssid":"Rumah-Baru","password":"kunci-baru-123"}`)
@@ -55,9 +54,6 @@ func TestACSSetRoutes_TechnicianSetsWiFiAndPPPoE(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), `"kind":"set"`)
 	assert.NotContains(t, rec.Body.String(), "kunci-baru-123")
 	assert.NotContains(t, rec.Body.String(), "payload")
-
-	rec = e.post(models.UserRoleTechnician, "/api/v1/acs/devices/"+id+"/pppoe", `{"path":"InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.2.","username":"pelanggan-002","password":"p"}`)
-	assert.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())
 }
 
 func TestACSSetHandler_InvalidChangeSaysWhy(t *testing.T) {
@@ -78,5 +74,4 @@ func TestACSSetHandler_BadIndexOrBody(t *testing.T) {
 	e := newACSEnv(t)
 	id := e.f609(t).String()
 	assert.Equal(t, http.StatusBadRequest, e.post(models.UserRoleAdmin, "/api/v1/acs/devices/"+id+"/wifi/abc", `{"ssid":"x"}`).Code)
-	assert.Equal(t, http.StatusBadRequest, e.post(models.UserRoleAdmin, "/api/v1/acs/devices/"+id+"/pppoe", `not json`).Code)
 }

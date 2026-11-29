@@ -118,21 +118,6 @@ func (h *ACSHandler) SetWiFi(c *gin.Context) {
 	h.respondSet(c)(h.svc.SetWiFi(c.Request.Context(), id, index, change, actor))
 }
 
-// SetPPPoE changes the device's PPPoE account.
-func (h *ACSHandler) SetPPPoE(c *gin.Context) {
-	id, ok := acsID(c)
-	if !ok {
-		return
-	}
-	var change services.ACSPPPoEChange
-	if c.ShouldBindJSON(&change) != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Permintaan tidak valid"})
-		return
-	}
-	actor, _ := middleware.GetUserID(c)
-	h.respondSet(c)(h.svc.SetPPPoE(c.Request.Context(), id, change, actor))
-}
-
 func (h *ACSHandler) respondSet(c *gin.Context) func(*services.ACSActionResult, error) {
 	return func(res *services.ACSActionResult, err error) {
 		if err != nil {

@@ -127,116 +127,11 @@ func TestSetWiFi_PasswordOnOpenSSIDRefused(t *testing.T) {
 	assert.Empty(t, acsTasks(t, db, d.ID))
 }
 
-func TestSetPPPoE_QueuesUsernameAndEncryptedPassword(t *testing.T) {
-	svc, db, _ := newACSTestService(t)
-	d := seedF609(t, db, models.ACSStateActive)
-
-	_, err := svc.SetPPPoE(context.Background(), d.ID, ACSPPPoEChange{Path: igdWCD + "WANPPPConnection.2.", Username: "pelanggan-002", Password: "rahasia-ppp"}, uuid.New())
-	require.NoError(t, err)
-
-	task, ps := setTaskParams(t, db, d.ID)
-	assert.NotContains(t, string(task.Payload), "rahasia-ppp")
-	ppp := igdWCD + "WANPPPConnection.2."
-	assert.Equal(t, "pelanggan-002", ps[ppp+"Username"].Value)
-	pass := ps[ppp+"Password"]
-	require.True(t, pass.Secret)
-	plain, err := utils.Decrypt(pass.Value, acsTestKey)
-	require.NoError(t, err)
-	assert.Equal(t, "rahasia-ppp", plain)
-
-	logs := acsAudits(t, db)
-	require.Len(t, logs, 1)
-	assert.Equal(t, "acs_set_pppoe", logs[0].Action)
-	assert.Contains(t, string(logs[0].OldValue), "pelanggan-001")
-	assert.NotContains(t, string(logs[0].NewValue), "rahasia-ppp")
-}
-
-func TestSetPPPoE_KeepsPasswordWhenEmpty(t *testing.T) {
-	svc, db, _ := newACSTestService(t)
-	d := seedF609(t, db, models.ACSStateActive)
-	_, err := svc.SetPPPoE(context.Background(), d.ID, ACSPPPoEChange{Path: igdWCD + "WANPPPConnection.2.", Username: "pelanggan-002"}, uuid.New())
-	require.NoError(t, err)
-	_, ps := setTaskParams(t, db, d.ID)
-	assert.Len(t, ps, 1)
-}
-
-func TestSetPPPoE_Validation(t *testing.T) {
-	for name, change := range map[string]ACSPPPoEChange{
-		"empty username":    {Path: igdWCD + "WANPPPConnection.2.", Username: ""},
-		"username spaces":   {Path: igdWCD + "WANPPPConnection.2.", Username: "pelanggan 002"},
-		"username too long": {Path: igdWCD + "WANPPPConnection.2.", Username: strings.Repeat("u", 65)},
-		"password too long": {Path: igdWCD + "WANPPPConnection.2.", Username: "u", Password: strings.Repeat("p", 65)},
-	} {
-		t.Run(name, func(t *testing.T) {
-			svc, db, _ := newACSTestService(t)
-			d := seedF609(t, db, models.ACSStateActive)
-			_, err := svc.SetPPPoE(context.Background(), d.ID, change, uuid.New())
-			assert.ErrorIs(t, err, ErrACSInvalidChange)
-			assert.Empty(t, acsTasks(t, db, d.ID))
-		})
-	}
-}
-
-func TestSetPPPoE_NoPPPConnection(t *testing.T) {
-	svc, db, _ := newACSTestService(t)
-	d := seedACSDevice(t, db, "TEST00000041", time.Minute, models.ACSStateActive)
-	seedACSParams(t, db, d.ID, acsParams("Device.DeviceInfo.UpTime", "5"))
-	_, err := svc.SetPPPoE(context.Background(), d.ID, ACSPPPoEChange{Username: "u"}, uuid.New())
-	assert.ErrorIs(t, err, ErrACSTargetMissing)
-}
-
 func TestSet_QuarantinedRefused(t *testing.T) {
 	svc, db, w := newACSTestService(t)
 	d := seedF609(t, db, models.ACSStateQuarantined)
 	_, err := svc.SetWiFi(context.Background(), d.ID, 1, ACSWifiChange{SSID: strp("x")}, uuid.New())
 	assert.ErrorIs(t, err, ErrACSDeviceNotActive)
-	_, err = svc.SetPPPoE(context.Background(), d.ID, ACSPPPoEChange{Path: igdWCD + "WANPPPConnection.2.", Username: "u"}, uuid.New())
-	assert.ErrorIs(t, err, ErrACSDeviceNotActive)
 	assert.Empty(t, acsTasks(t, db, d.ID))
 	assert.Empty(t, w.ids)
-}
-
-// The operator edits the connection they clicked, never "the first one".
-func TestSetPPPoE_WritesTheChosenConnection(t *testing.T) {
-	svc, db, _ := newACSTestService(t)
-	d := seedF609(t, db, models.ACSStateActive)
-	seedACSParams(t, db, d.ID, acsParams(
-		igdWCD+"WANPPPConnection.3.Name", "VOIP",
-		igdWCD+"WANPPPConnection.3.Username", "voip-001",
-	))
-	_, err := svc.SetPPPoE(context.Background(), d.ID, ACSPPPoEChange{Path: igdWCD + "WANPPPConnection.3.", Username: "voip-002"}, uuid.New())
-	require.NoError(t, err)
-	_, ps := setTaskParams(t, db, d.ID)
-	assert.Equal(t, "voip-002", ps[igdWCD+"WANPPPConnection.3.Username"].Value)
-	assert.NotContains(t, ps, igdWCD+"WANPPPConnection.2.Username")
-}
-
-func TestSetPPPoE_RefusesPathsThatAreNotAPPPConnection(t *testing.T) {
-	for name, path := range map[string]string{
-		"missing":     "",
-		"ip wan":      igdWCD + "WANIPConnection.1.",
-		"wifi":        igdLAN + "WLANConfiguration.1.",
-		"unknown ppp": igdWCD + "WANPPPConnection.9.",
-	} {
-		t.Run(name, func(t *testing.T) {
-			svc, db, _ := newACSTestService(t)
-			d := seedF609(t, db, models.ACSStateActive)
-			_, err := svc.SetPPPoE(context.Background(), d.ID, ACSPPPoEChange{Path: path, Username: "u"}, uuid.New())
-			assert.ErrorIs(t, err, ErrACSTargetMissing)
-			assert.Empty(t, acsTasks(t, db, d.ID))
-		})
-	}
-}
-
-// Rewriting the management WAN would cut the ACS off from the device.
-func TestSetPPPoE_RefusesTheTR069Connection(t *testing.T) {
-	svc, db, _ := newACSTestService(t)
-	d := seedF609(t, db, models.ACSStateActive)
-	seedACSParams(t, db, d.ID, acsParams(
-		igdWCD+"WANPPPConnection.1.Name", "1_TR069_R_VID_1012",
-		igdWCD+"WANPPPConnection.1.Username", "mgmt",
-	))
-	_, err := svc.SetPPPoE(context.Background(), d.ID, ACSPPPoEChange{Path: igdWCD + "WANPPPConnection.1.", Username: "u"}, uuid.New())
-	assert.ErrorIs(t, err, ErrACSInvalidChange)
-	assert.Empty(t, acsTasks(t, db, d.ID))
 }

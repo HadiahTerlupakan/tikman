@@ -14,10 +14,10 @@ import (
 )
 
 var (
-	// ErrACSInvalidChange is a WiFi or PPPoE change that fails validation; the
+	// ErrACSInvalidChange is a WiFi or WAN change that fails validation; the
 	// wrapped text says why, in the UI's language.
 	ErrACSInvalidChange = errors.New("perubahan tidak valid")
-	// ErrACSTargetMissing is a WiFi index or PPPoE connection the device's
+	// ErrACSTargetMissing is a WiFi index or WAN connection the device's
 	// stored tree does not have.
 	ErrACSTargetMissing = errors.New("tidak ada di ONT")
 )
@@ -34,7 +34,6 @@ const (
 	xsdTypeBoolean  = "xsd:boolean"
 	wlanKeyLeaf     = "PreSharedKey.1.KeyPassphrase"
 	acsSetWiFiAudit = "acs_set_wifi"
-	acsSetPPPAudit  = "acs_set_pppoe"
 )
 
 // ACSWifiChange is what to change on one SSID; nil leaves a field as it is.
@@ -42,14 +41,6 @@ type ACSWifiChange struct {
 	SSID     *string `json:"ssid"`
 	Password *string `json:"password"`
 	Enabled  *bool   `json:"enabled"`
-}
-
-// ACSPPPoEChange is a new account for the PPP connection at Path (as the
-// summary names it); an empty Password keeps the old one.
-type ACSPPPoEChange struct {
-	Path     string `json:"path"`
-	Username string `json:"username"`
-	Password string `json:"password"`
 }
 
 type acsSetParam struct {
@@ -83,22 +74,19 @@ func (c ACSWifiChange) validate() error {
 	return nil
 }
 
-func (c ACSPPPoEChange) validate() error {
-	if c.Username == "" || len(c.Username) > maxPPPoEField || !printableASCII(c.Username, false) {
-		return invalid("user PPPoE harus 1–64 karakter tanpa spasi")
+// storedTree is the device's non-secret parameters.
+func (s *ACSDeviceService) storedTree(id uuid.UUID) ([]models.ACSParameter, error) {
+	if _, err := s.device(id); err != nil {
+		return nil, err
 	}
-	if len(c.Password) > maxPPPoEField || !printableASCII(c.Password, true) {
-		return invalid("password PPPoE paling banyak 64 karakter biasa")
-	}
-	return nil
+	var params []models.ACSParameter
+	err := s.db.Where("device_id = ? AND secret = ?", id, false).Find(&params).Error
+	return params, err
 }
 
 func (s *ACSDeviceService) summary(id uuid.UUID) (ACSSummary, error) {
-	if _, err := s.device(id); err != nil {
-		return ACSSummary{}, err
-	}
-	var params []models.ACSParameter
-	if err := s.db.Where("device_id = ? AND secret = ?", id, false).Find(&params).Error; err != nil {
+	params, err := s.storedTree(id)
+	if err != nil {
 		return ACSSummary{}, err
 	}
 	return SummarizeACS(params), nil
@@ -147,51 +135,17 @@ func (s *ACSDeviceService) SetWiFi(ctx context.Context, id uuid.UUID, index int,
 		params = append(params, p)
 		after["password_changed"] = true
 	}
-	return s.queueSet(ctx, id, params, actor, acsSetWiFiAudit, before, after)
+	return s.queueTask(ctx, id, models.ACSTaskSet, map[string]any{"params": params}, actor, acsSetWiFiAudit, before, after)
 }
 
-// SetPPPoE queues a new account on the PPP connection the operator picked.
-// The path must be one of the device's own PPP WANs, and never the TR-069
-// management WAN, whose loss would cut acsd off from the device.
-func (s *ACSDeviceService) SetPPPoE(ctx context.Context, id uuid.UUID, c ACSPPPoEChange, actor uuid.UUID) (*ACSActionResult, error) {
-	if err := c.validate(); err != nil {
-		return nil, err
-	}
-	sum, err := s.summary(id)
+// queueTask queues a task carrying payload on an active device, then audits
+// and wakes it. The returned task leaves the payload out: it holds ciphertext.
+func (s *ACSDeviceService) queueTask(ctx context.Context, id uuid.UUID, kind models.ACSTaskKind, payload any, actor uuid.UUID, action string, before, after map[string]interface{}) (*ACSActionResult, error) {
+	raw, err := json.Marshal(payload)
 	if err != nil {
 		return nil, err
 	}
-	var ppp *ACSWan
-	for i := range sum.WAN {
-		if sum.WAN[i].Kind == "ppp" && sum.WAN[i].Path == c.Path {
-			ppp = &sum.WAN[i]
-		}
-	}
-	if ppp == nil {
-		return nil, fmt.Errorf("%w: koneksi PPPoE", ErrACSTargetMissing)
-	}
-	if strings.Contains(strings.ToUpper(ppp.Name), "TR069") {
-		return nil, invalid("koneksi TR069 dipakai ACS dan tidak boleh diubah")
-	}
-	params := []acsSetParam{{Name: ppp.Path + "Username", Value: c.Username, Type: xsdTypeString}}
-	after := map[string]interface{}{"username": c.Username}
-	if c.Password != "" {
-		p, err := s.secretParam(ppp.Path+"Password", c.Password)
-		if err != nil {
-			return nil, err
-		}
-		params = append(params, p)
-		after["password_changed"] = true
-	}
-	return s.queueSet(ctx, id, params, actor, acsSetPPPAudit, map[string]interface{}{"username": ppp.Username}, after)
-}
-
-func (s *ACSDeviceService) queueSet(ctx context.Context, id uuid.UUID, params []acsSetParam, actor uuid.UUID, action string, before, after map[string]interface{}) (*ACSActionResult, error) {
-	payload, err := json.Marshal(map[string]any{"params": params})
-	if err != nil {
-		return nil, err
-	}
-	task := &models.ACSTask{DeviceID: id, Kind: models.ACSTaskSet, Status: models.ACSTaskQueued, Payload: payload, CreatedBy: &actor}
+	task := &models.ACSTask{DeviceID: id, Kind: kind, Status: models.ACSTaskQueued, Payload: raw, CreatedBy: &actor}
 	err = s.db.Transaction(func(tx *gorm.DB) error {
 		if err := lockActive(tx, id); err != nil {
 			return err
