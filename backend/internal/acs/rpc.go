@@ -8,6 +8,7 @@ import (
 	"reflect"
 
 	"github.com/tikman/olt-provisioning/internal/models"
+	"github.com/tikman/olt-provisioning/internal/utils"
 	"go.uber.org/zap"
 )
 
@@ -23,10 +24,13 @@ const (
 	xsdString       = "xsd:string"
 )
 
+// payloadParam is one value to set. A Secret value is ciphertext under the
+// store key, so a password never waits in acs_tasks in clear.
 type payloadParam struct {
-	Name  string `json:"name"`
-	Value string `json:"value"`
-	Type  string `json:"type"`
+	Name   string `json:"name"`
+	Value  string `json:"value"`
+	Type   string `json:"type"`
+	Secret bool   `json:"secret,omitempty"`
 }
 
 // taskPayload is the JSON of every task kind; each kind reads its own fields.
@@ -56,7 +60,11 @@ func taskRPCs(t *models.ACSTask, d *models.ACSDevice, key string) ([]any, error)
 	case models.ACSTaskGet:
 		return nonEmpty(len(p.Names), &GetParameterValues{Names: p.Names})
 	case models.ACSTaskSet:
-		return nonEmpty(len(p.Params), &SetParameterValues{Params: toParamValues(p.Params), Key: paramKey})
+		params, err := toParamValues(p.Params, key)
+		if err != nil {
+			return nil, err
+		}
+		return nonEmpty(len(params), &SetParameterValues{Params: params, Key: paramKey})
 	case models.ACSTaskAddObject:
 		return nonEmpty(len(p.Path), &AddObject{Path: p.Path, Key: paramKey})
 	case models.ACSTaskDeleteObject:
@@ -76,12 +84,20 @@ func nonEmpty(n int, rpc any) ([]any, error) {
 	return []any{rpc}, nil
 }
 
-func toParamValues(ps []payloadParam) []ParamValue {
+func toParamValues(ps []payloadParam, key string) ([]ParamValue, error) {
 	out := make([]ParamValue, len(ps))
 	for i, p := range ps {
-		out[i] = ParamValue{Name: p.Name, Value: p.Value, Type: p.Type}
+		value := p.Value
+		if p.Secret {
+			plain, err := utils.Decrypt(p.Value, key)
+			if err != nil {
+				return nil, fmt.Errorf("%w: %s does not decrypt", errBadPayload, p.Name)
+			}
+			value = plain
+		}
+		out[i] = ParamValue{Name: p.Name, Value: value, Type: p.Type}
 	}
-	return out
+	return out, nil
 }
 
 // expectedResponse is the response type each RPC must be answered with.
@@ -184,6 +200,11 @@ func (s *Server) apply(sess *session, body any) error {
 		sess.mu.Unlock()
 		if task != nil && task.Kind == models.ACSTaskRotateCredentials {
 			return completeRotation(s.Store, task, b.Status)
+		}
+		// The CPE took the values: store them, so the page shows them now
+		// rather than after the next refresh.
+		if set, ok := s.currentRPC(sess).(*SetParameterValues); ok {
+			return s.Store.SaveValues(sess.deviceID, set.Params)
 		}
 	}
 	return nil
