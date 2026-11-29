@@ -1,7 +1,11 @@
 import { useState } from "react";
-import { Input, Table, Typography } from "antd";
-import type { AcsParameter } from "@/domain/entities";
-import { useAcsParameters } from "@/application/hooks/useAcsDevices";
+import { Button, Input, Space, Table, Typography } from "antd";
+import type { AcsActionResult, AcsParameter } from "@/domain/entities";
+import {
+  useAcsAction,
+  useAcsParameters,
+} from "@/application/hooks/useAcsDevices";
+import { announceError, announceResult } from "./announceResult";
 
 const columns = [
   {
@@ -26,18 +30,35 @@ const columns = [
   },
 ];
 
-export function AcsParametersTab({ deviceId }: { deviceId: string }) {
+export function AcsParametersTab(props: {
+  deviceId: string;
+  canOperate: boolean;
+}) {
   const [prefix, setPrefix] = useState("");
-  const { data = [], isLoading } = useAcsParameters(deviceId, prefix);
+  const { data = [], isLoading } = useAcsParameters(props.deviceId, prefix);
+  const action = useAcsAction(props.deviceId);
+  const refresh = () =>
+    action.mutate("refresh", {
+      onSuccess: (res: AcsActionResult) =>
+        announceResult(res, "Membaca ulang semua parameter"),
+      onError: announceError,
+    });
   return (
     <>
-      <Input.Search
-        allowClear
-        defaultValue={prefix}
-        placeholder="Awalan path, mis. InternetGatewayDevice.LANDevice."
-        onSearch={(v) => setPrefix(v.trim())}
-        style={{ maxWidth: 520, marginBottom: 16 }}
-      />
+      <Space wrap style={{ marginBottom: 16 }}>
+        <Input.Search
+          allowClear
+          defaultValue={prefix}
+          placeholder="Awalan path, mis. InternetGatewayDevice.LANDevice."
+          onSearch={(v) => setPrefix(v.trim())}
+          style={{ width: 520, maxWidth: "100%" }}
+        />
+        {props.canOperate && (
+          <Button loading={action.isPending} onClick={refresh}>
+            Baca ulang semua parameter
+          </Button>
+        )}
+      </Space>
       <Table<AcsParameter>
         rowKey="path"
         size="small"

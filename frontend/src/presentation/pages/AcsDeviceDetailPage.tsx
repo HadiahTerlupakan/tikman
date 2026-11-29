@@ -79,7 +79,9 @@ export default function AcsDeviceDetailPage() {
           {
             key: "parameters",
             label: "Parameter",
-            children: <AcsParametersTab deviceId={id} />,
+            children: (
+              <AcsParametersTab deviceId={id} canOperate={canOperate} />
+            ),
           },
         ]}
       />

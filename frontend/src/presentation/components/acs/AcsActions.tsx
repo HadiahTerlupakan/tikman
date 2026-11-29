@@ -7,7 +7,11 @@ export function AcsActions(props: { deviceId: string; canOperate: boolean }) {
   const action = useAcsAction(props.deviceId);
   const run = (a: AcsAction) =>
     action.mutate(a, {
-      onSuccess: (res: AcsActionResult) => announceResult(res, "ONT dipanggil"),
+      onSuccess: (res: AcsActionResult) =>
+        announceResult(
+          res,
+          "ONT dipanggil; data diperbarui dalam beberapa detik",
+        ),
       onError: announceError,
     });
 
@@ -17,21 +21,16 @@ export function AcsActions(props: { deviceId: string; canOperate: boolean }) {
         Panggil
       </Button>
       {props.canOperate && (
-        <>
-          <Button loading={action.isPending} onClick={() => run("refresh")}>
-            Refresh
+        <Popconfirm
+          title="Reboot ONT ini? Pelanggan akan terputus ±1 menit"
+          okText="Ya, reboot"
+          cancelText="Batal"
+          onConfirm={() => run("reboot")}
+        >
+          <Button danger loading={action.isPending}>
+            Reboot
           </Button>
-          <Popconfirm
-            title="Reboot ONT ini? Pelanggan akan terputus ±1 menit"
-            okText="Ya, reboot"
-            cancelText="Batal"
-            onConfirm={() => run("reboot")}
-          >
-            <Button danger loading={action.isPending}>
-              Reboot
-            </Button>
-          </Popconfirm>
-        </>
+        </Popconfirm>
       )}
     </Space>
   );

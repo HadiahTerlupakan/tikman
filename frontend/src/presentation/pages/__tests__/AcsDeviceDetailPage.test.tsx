@@ -182,7 +182,10 @@ describe("AcsDeviceDetailPage", () => {
 
   it("asks before a technician reboots", async () => {
     renderAs(UserRole.TECHNICIAN);
-    expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Panggil" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Refresh" }),
+    ).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Reboot" }));
     expect(state.mutate).not.toHaveBeenCalled();
     expect(
@@ -198,8 +201,8 @@ describe("AcsDeviceDetailPage", () => {
     state.mutate.mockImplementation((_a, opts) =>
       opts.onSuccess({ woken: false }),
     );
-    renderAs(UserRole.TECHNICIAN);
-    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    renderAs(UserRole.VIEWER);
+    await userEvent.click(screen.getByRole("button", { name: "Panggil" }));
     expect(
       await screen.findByText(
         "Tugas diantrekan; berjalan saat ONT inform berikutnya (≤5 menit)",
@@ -213,7 +216,31 @@ describe("AcsDeviceDetailPage", () => {
     );
     renderAs(UserRole.VIEWER);
     await userEvent.click(screen.getByRole("button", { name: "Panggil" }));
-    expect(await screen.findByText("ONT dipanggil")).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        "ONT dipanggil; data diperbarui dalam beberapa detik",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("lets an operator re-read every parameter", async () => {
+    renderAs(UserRole.TECHNICIAN);
+    await userEvent.click(screen.getByRole("tab", { name: "Parameter" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Baca ulang semua parameter" }),
+    );
+    expect(state.mutate).toHaveBeenCalledWith("refresh", expect.anything());
+  });
+
+  it("hides the full re-read from a viewer", async () => {
+    renderAs(UserRole.VIEWER);
+    await userEvent.click(screen.getByRole("tab", { name: "Parameter" }));
+    await screen.findByPlaceholderText(
+      "Awalan path, mis. InternetGatewayDevice.LANDevice.",
+    );
+    expect(
+      screen.queryByRole("button", { name: "Baca ulang semua parameter" }),
+    ).not.toBeInTheDocument();
   });
 
   it("lists tasks with their fault and recent informs", async () => {
