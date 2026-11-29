@@ -31,6 +31,10 @@ type session struct {
 	task     *models.ACSTask
 	rpcs     []any
 	step     int
+	// added is the instance the task's AddObject made; rollback is the SPV
+	// fault that the DeleteObject in flight is undoing.
+	added    string
+	rollback *Fault
 	// retried are tasks that failed in this session and wait for the next
 	// one, so one session cannot spend every attempt of a task.
 	retried []uuid.UUID
@@ -108,9 +112,7 @@ func (s *Server) end(sess *session) {
 		delete(s.byKey, sess.key)
 	}
 	s.mu.Unlock()
-	if task := sess.takeTask(); task != nil {
-		s.failTask(sess, task, "", "session ended before the CPE answered", true)
-	}
+	s.failCurrent(sess, "", "session ended before the CPE answered", true)
 }
 
 // Sweep ends sessions idle since before now-sessionIdle.
@@ -133,5 +135,6 @@ func (sess *session) takeTask() *models.ACSTask {
 	defer sess.mu.Unlock()
 	task := sess.task
 	sess.task, sess.rpcs, sess.step = nil, nil, 0
+	sess.added, sess.rollback = "", nil
 	return task
 }

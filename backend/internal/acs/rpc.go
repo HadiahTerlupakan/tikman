@@ -66,7 +66,11 @@ func taskRPCs(t *models.ACSTask, d *models.ACSDevice, key string) ([]any, error)
 		}
 		return nonEmpty(len(params), &SetParameterValues{Params: params, Key: paramKey})
 	case models.ACSTaskAddObject:
-		return nonEmpty(len(p.Path), &AddObject{Path: p.Path, Key: paramKey})
+		params, err := toParamValues(p.Params, key)
+		if err != nil {
+			return nil, err
+		}
+		return nonEmpty(len(p.Path), &AddObject{Path: p.Path, Key: paramKey, params: params})
 	case models.ACSTaskDeleteObject:
 		return nonEmpty(len(p.Path), &DeleteObject{Path: p.Path, Key: paramKey})
 	case models.ACSTaskReboot:
@@ -173,16 +177,21 @@ func (s *Server) handleResponse(sess *session, body any) {
 		s.Logger.Warn("Response with nothing in flight", zap.String("type", fmt.Sprintf("%T", body)))
 		return
 	}
+	if s.finishRollback(sess, body) {
+		return
+	}
 	if f, ok := body.(*Fault); ok {
-		s.failTask(sess, sess.takeTask(), f.Code, f.String, !noRetryFaults[f.Code])
+		if !sess.rollBack(f) {
+			s.failCurrent(sess, f.Code, f.String, !noRetryFaults[f.Code])
+		}
 		return
 	}
 	if reflect.TypeOf(body) != expectedResponse[reflect.TypeOf(rpc)] {
-		s.failTask(sess, sess.takeTask(), "", fmt.Sprintf("answered %T to %T", body, rpc), true)
+		s.failCurrent(sess, "", fmt.Sprintf("answered %T to %T", body, rpc), true)
 		return
 	}
 	if err := s.apply(sess, body); err != nil {
-		s.failTask(sess, sess.takeTask(), "", err.Error(), true)
+		s.failCurrent(sess, "", err.Error(), true)
 		return
 	}
 	s.advance(sess)
@@ -190,6 +199,12 @@ func (s *Server) handleResponse(sess *session, body any) {
 
 func (s *Server) apply(sess *session, body any) error {
 	switch b := body.(type) {
+	case *AddObjectResponse:
+		return sess.followAdd(b.InstanceNumber)
+	case *DeleteObjectResponse:
+		if del, ok := s.currentRPC(sess).(*DeleteObject); ok {
+			return s.Store.DeleteSubtree(sess.deviceID, del.Path)
+		}
 	case *GetParameterNamesResponse:
 		return s.Store.SaveNames(sess.deviceID, b.Params)
 	case *GetParameterValuesResponse:

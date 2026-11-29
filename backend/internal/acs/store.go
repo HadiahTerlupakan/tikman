@@ -246,6 +246,15 @@ func (s *Store) SaveNames(deviceID uuid.UUID, ps []ParamInfo) error {
 	return s.DB.Clauses(upsert).CreateInBatches(rows, paramBatchSize).Error
 }
 
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+// DeleteSubtree drops the stored parameters under prefix, once the CPE has
+// deleted that object.
+func (s *Store) DeleteSubtree(deviceID uuid.UUID, prefix string) error {
+	return s.DB.Where(`device_id = ? AND path LIKE ? ESCAPE '\'`, deviceID, likeEscaper.Replace(prefix)+"%").
+		Delete(&models.ACSParameter{}).Error
+}
+
 // DevicePassword decrypts a device's CWMP password.
 func (s *Store) DevicePassword(d *models.ACSDevice) (string, error) {
 	return utils.Decrypt(d.CWMPPasswordEnc, s.Key)

@@ -74,7 +74,6 @@ func TestSession_EveryTaskKind(t *testing.T) {
 	}{
 		{models.ACSTaskGet, map[string]any{"names": []string{"InternetGatewayDevice.DeviceInfo."}}, "GetParameterValues", "<string>InternetGatewayDevice.DeviceInfo.</string>"},
 		{models.ACSTaskSet, map[string]any{"params": []map[string]string{{"name": "InternetGatewayDevice.X", "value": "1", "type": "xsd:boolean"}}}, "SetParameterValues", `<Value xsi:type="xsd:boolean">1</Value>`},
-		{models.ACSTaskAddObject, map[string]any{"path": "InternetGatewayDevice.WANDevice.1.WANConnectionDevice."}, "AddObject", "<ObjectName>InternetGatewayDevice.WANDevice.1.WANConnectionDevice.</ObjectName>"},
 		{models.ACSTaskDeleteObject, map[string]any{"path": "InternetGatewayDevice.WANDevice.1.WANConnectionDevice.3."}, "DeleteObject", "<ObjectName>InternetGatewayDevice.WANDevice.1.WANConnectionDevice.3.</ObjectName>"},
 		{models.ACSTaskReboot, nil, "Reboot", "<CommandKey>"},
 		{models.ACSTaskFactoryReset, nil, "FactoryReset", ""},

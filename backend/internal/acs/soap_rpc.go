@@ -149,6 +149,8 @@ type SetParameterValues struct {
 type AddObject struct {
 	Path string
 	Key  string
+	// params are set on the new instance, named relative to it.
+	params []ParamValue
 }
 
 // DeleteObject deletes the instance at Path.
