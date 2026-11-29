@@ -21,6 +21,7 @@ type ACSSummary struct {
 
 // ACSWan is one WAN connection; Kind is "ppp" or "ip".
 type ACSWan struct {
+	Path          string `json:"path"`
 	Name          string `json:"name"`
 	Kind          string `json:"kind"`
 	Status        string `json:"status"`
@@ -32,13 +33,16 @@ type ACSWan struct {
 
 // ACSWifi is one WLANConfiguration instance.
 type ACSWifi struct {
-	Index   int    `json:"index"`
-	SSID    string `json:"ssid"`
-	Band    string `json:"band"`
-	Status  string `json:"status"`
-	Channel string `json:"channel"`
-	Enabled bool   `json:"enabled"`
-	Clients int    `json:"clients"`
+	Index int    `json:"index"`
+	Path  string `json:"path"`
+	SSID  string `json:"ssid"`
+	// Security is the BeaconType: "Basic" is open or WEP, the rest WPA.
+	Security string `json:"security"`
+	Band     string `json:"band"`
+	Status   string `json:"status"`
+	Channel  string `json:"channel"`
+	Enabled  bool   `json:"enabled"`
+	Clients  int    `json:"clients"`
 }
 
 // ACSHost is one LAN host the CPE knows of.
@@ -70,15 +74,17 @@ const acsRootTR098 = "InternetGatewayDevice."
 // that name it so instances sort in the CPE's own order.
 type acsFields struct {
 	order  []int
+	path   string
 	values map[string]string
 }
 
 type acsGroup map[string]*acsFields
 
-func (g acsGroup) set(key string, order []int, leaf, value string) {
+// set records one leaf; path is the full parameter path it came from.
+func (g acsGroup) set(key string, order []int, path, leaf, value string) {
 	f, ok := g[key]
 	if !ok {
-		f = &acsFields{order: order, values: map[string]string{}}
+		f = &acsFields{order: order, path: strings.TrimSuffix(path, leaf), values: map[string]string{}}
 		g[key] = f
 	}
 	f.values[leaf] = value
@@ -123,13 +129,13 @@ func SummarizeACS(params []models.ACSParameter) ACSSummary {
 		if path == "DeviceInfo.UpTime" {
 			s.UptimeSeconds = parseInt64(p.Value)
 		} else if m := acsWanRe.FindStringSubmatch(path); m != nil {
-			wan.set(m[1]+"."+m[2]+"."+m[3]+"."+m[4], append(atois(m[1], m[2]), kindOrder(m[3]), atois(m[4])[0]), m[5], p.Value)
+			wan.set(m[1]+"."+m[2]+"."+m[3]+"."+m[4], append(atois(m[1], m[2]), kindOrder(m[3]), atois(m[4])[0]), p.Path, m[5], p.Value)
 		} else if m := acsWifiRe.FindStringSubmatch(path); m != nil {
-			wifi.set(m[1], atois(m[1]), m[2], p.Value)
+			wifi.set(m[1], atois(m[1]), p.Path, m[2], p.Value)
 		} else if m := acsHostRe.FindStringSubmatch(path); m != nil {
-			hosts.set(m[1], atois(m[1]), m[2], p.Value)
+			hosts.set(m[1], atois(m[1]), p.Path, m[2], p.Value)
 		} else if m := acsPONRe.FindStringSubmatch(path); m != nil {
-			pon.set(m[1], atois(m[1]), m[2], p.Value)
+			pon.set(m[1], atois(m[1]), p.Path, m[2], p.Value)
 		}
 	}
 	s.WAN, s.WiFi, s.Hosts = summarizeWAN(wan), summarizeWifi(wifi), summarizeHosts(hosts)
@@ -154,7 +160,7 @@ func summarizeWAN(g acsGroup) []ACSWan {
 		}
 		v := f.values
 		out = append(out, ACSWan{
-			Name: v["Name"], Kind: kind, Status: v["ConnectionStatus"], IP: v["ExternalIPAddress"],
+			Path: f.path, Name: v["Name"], Kind: kind, Status: v["ConnectionStatus"], IP: v["ExternalIPAddress"],
 			Username: v["Username"], VLAN: v["X_ZTE-COM_VLANID"], UptimeSeconds: parseInt64(v["Uptime"]),
 		})
 	}
@@ -167,7 +173,7 @@ func summarizeWifi(g acsGroup) []ACSWifi {
 		v := f.values
 		clients, _ := strconv.Atoi(v["TotalAssociations"])
 		out = append(out, ACSWifi{
-			Index: f.order[0], SSID: v["SSID"], Band: v["X_ZTE-COM_RFBand"], Status: v["Status"],
+			Index: f.order[0], Path: f.path, SSID: v["SSID"], Security: v["BeaconType"], Band: v["X_ZTE-COM_RFBand"], Status: v["Status"],
 			Channel: v["Channel"], Enabled: isTrue(v["Enable"]), Clients: clients,
 		})
 	}

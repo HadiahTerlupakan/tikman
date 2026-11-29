@@ -55,34 +55,46 @@ func (s *ACSDeviceService) Act(ctx context.Context, id uuid.UUID, action ACSActi
 	}
 	res := &ACSActionResult{}
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		var d models.ACSDevice
-		// The row lock serialises two clicks, so both cannot see "none queued".
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id, state").Where("id = ?", id).First(&d).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ErrACSDeviceNotFound
-		}
-		if err != nil {
+		if err := lockActive(tx, id); err != nil || kind == "" {
 			return err
 		}
-		if d.State != models.ACSStateActive {
-			return ErrACSDeviceNotActive
-		}
-		if kind == "" {
-			return nil
-		}
+		var err error
 		res.Task, err = queueOnce(tx, id, kind, actor)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	_ = s.audit.Log(actor, "acs_"+string(action), acsAuditResource, id, nil, nil, "", "")
+	return s.audited(ctx, res, actor, "acs_"+string(action), id, nil, nil), nil
+}
+
+// lockActive locks the device row and refuses a device acsd does not work
+// with. The lock serialises two clicks, so both cannot see "none queued".
+func lockActive(tx *gorm.DB, id uuid.UUID) error {
+	var d models.ACSDevice
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id, state").Where("id = ?", id).First(&d).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ErrACSDeviceNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if d.State != models.ACSStateActive {
+		return ErrACSDeviceNotActive
+	}
+	return nil
+}
+
+// audited records the action and wakes the device. A failed wake is not an
+// error: the task runs at the device's next periodic inform.
+func (s *ACSDeviceService) audited(ctx context.Context, res *ACSActionResult, actor uuid.UUID, action string, id uuid.UUID, before, after map[string]interface{}) *ACSActionResult {
+	_ = s.audit.Log(actor, action, acsAuditResource, id, before, after, "", "")
 	if err := s.wake(ctx, id); err != nil {
 		s.logger.Warn("ACS wake failed; the task waits for the next inform", zap.String("device_id", id.String()), zap.Error(err))
-		return res, nil
+		return res
 	}
 	res.Woken = true
-	return res, nil
+	return res
 }
 
 func queueOnce(tx *gorm.DB, id uuid.UUID, kind models.ACSTaskKind, actor uuid.UUID) (*models.ACSTask, error) {

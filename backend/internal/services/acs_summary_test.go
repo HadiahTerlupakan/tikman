@@ -43,6 +43,7 @@ func zteF609Params() []models.ACSParameter {
 		igdLAN+"WLANConfiguration.1.Channel", "7",
 		igdLAN+"WLANConfiguration.1.X_ZTE-COM_RFBand", "2.4GHz",
 		igdLAN+"WLANConfiguration.1.TotalAssociations", "4",
+		igdLAN+"WLANConfiguration.1.BeaconType", "WPAand11i",
 		igdLAN+"Hosts.Host.1.HostName", "laptop-a",
 		igdLAN+"Hosts.Host.1.IPAddress", "192.168.1.2",
 		igdLAN+"Hosts.Host.1.InterfaceType", "802.11",
@@ -77,6 +78,7 @@ func TestSummarize_ZTEF609(t *testing.T) {
 	assert.Equal(t, "Connected", ppp.Status)
 	assert.Equal(t, "10.10.9.9", ppp.IP)
 	assert.Equal(t, "217", ppp.VLAN)
+	assert.Equal(t, igdWCD+"WANPPPConnection.2.", ppp.Path)
 	require.NotNil(t, ppp.UptimeSeconds)
 	assert.Equal(t, int64(600), *ppp.UptimeSeconds)
 
@@ -88,6 +90,8 @@ func TestSummarize_ZTEF609(t *testing.T) {
 	assert.Equal(t, "7", s.WiFi[0].Channel)
 	assert.Equal(t, "2.4GHz", s.WiFi[0].Band)
 	assert.Equal(t, 4, s.WiFi[0].Clients)
+	assert.Equal(t, igdLAN+"WLANConfiguration.1.", s.WiFi[0].Path)
+	assert.Equal(t, "WPAand11i", s.WiFi[0].Security)
 	assert.Equal(t, 2, s.WiFi[1].Index)
 	assert.False(t, s.WiFi[1].Enabled)
 
