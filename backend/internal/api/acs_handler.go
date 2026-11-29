@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -35,6 +36,10 @@ func acsError(c *gin.Context, err error) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Perangkat ACS tidak ditemukan"})
 	case errors.Is(err, services.ErrACSDeviceNotActive):
 		c.JSON(http.StatusConflict, gin.H{"error": "Perangkat tidak aktif di ACS"})
+	case errors.Is(err, services.ErrACSInvalidChange):
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	case errors.Is(err, services.ErrACSTargetMissing):
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
 	case errors.Is(err, services.ErrACSUnknownAction):
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Aksi tidak dikenal"})
 	default:
@@ -89,6 +94,47 @@ func (h *ACSHandler) Act(action services.ACSAction) gin.HandlerFunc {
 		}
 		actor, _ := middleware.GetUserID(c)
 		res, err := h.svc.Act(c.Request.Context(), id, action, actor)
+		if err != nil {
+			acsError(c, err)
+			return
+		}
+		c.JSON(http.StatusAccepted, res)
+	}
+}
+
+// SetWiFi changes the SSID in :index.
+func (h *ACSHandler) SetWiFi(c *gin.Context) {
+	id, ok := acsID(c)
+	if !ok {
+		return
+	}
+	index, err := strconv.Atoi(c.Param("index"))
+	var change services.ACSWifiChange
+	if err != nil || c.ShouldBindJSON(&change) != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Permintaan tidak valid"})
+		return
+	}
+	actor, _ := middleware.GetUserID(c)
+	h.respondSet(c)(h.svc.SetWiFi(c.Request.Context(), id, index, change, actor))
+}
+
+// SetPPPoE changes the device's PPPoE account.
+func (h *ACSHandler) SetPPPoE(c *gin.Context) {
+	id, ok := acsID(c)
+	if !ok {
+		return
+	}
+	var change services.ACSPPPoEChange
+	if c.ShouldBindJSON(&change) != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Permintaan tidak valid"})
+		return
+	}
+	actor, _ := middleware.GetUserID(c)
+	h.respondSet(c)(h.svc.SetPPPoE(c.Request.Context(), id, change, actor))
+}
+
+func (h *ACSHandler) respondSet(c *gin.Context) func(*services.ACSActionResult, error) {
+	return func(res *services.ACSActionResult, err error) {
 		if err != nil {
 			acsError(c, err)
 			return
