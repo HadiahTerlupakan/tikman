@@ -20,6 +20,7 @@ import {
   dnsRule,
   ipv4Rules,
   mtuRule,
+  nameRule,
   specFrom,
   valuesFrom,
   vlanRule,
@@ -50,7 +51,7 @@ function PppoeFields(props: { isEdit: boolean }) {
         label="User PPPoE"
         name="username"
         rules={[
-          { required: !isEdit, max: TEXT_MAX, message: "1–64 karakter" },
+          { required: true, max: TEXT_MAX, message: "1–64 karakter" },
           { pattern: /^[\x21-\x7e]*$/, message: "Tanpa spasi" },
         ]}
       >
@@ -84,8 +85,20 @@ function StaticFields() {
   );
 }
 
-function RouteFields(props: { isPppoe: boolean; isEdit: boolean }) {
-  const { isPppoe, isEdit } = props;
+function dnsHelp(currentDns?: string[]) {
+  if (!currentDns) return "Kosongkan untuk DNS dari server.";
+  return (
+    <>
+      <div>Kosongkan agar DNS tidak diubah</div>
+      <div>Sekarang: {currentDns.join(", ") || "dari server"}</div>
+    </>
+  );
+}
+
+// currentDns is set only on edit, where an empty field leaves DNS unchanged.
+function RouteFields(props: { isPppoe: boolean; currentDns?: string[] }) {
+  const { isPppoe, currentDns } = props;
+  const isEdit = currentDns !== undefined;
   const addressing = Form.useWatch("addressing");
   return (
     <>
@@ -106,7 +119,7 @@ function RouteFields(props: { isPppoe: boolean; isEdit: boolean }) {
       <Form.Item
         label="DNS"
         name="dns"
-        extra="Kosongkan untuk DNS dari server."
+        extra={dnsHelp(currentDns)}
         rules={[dnsRule]}
       >
         <Input placeholder="8.8.8.8, 1.1.1.1" />
@@ -125,7 +138,7 @@ function IdentityFields(props: { isEdit: boolean }) {
         </Radio.Group>
       </Form.Item>
       <Form.Item label="Mode" name="mode">
-        <Radio.Group optionType="button">
+        <Radio.Group optionType="button" disabled={props.isEdit}>
           <Radio value="route">Route</Radio>
           <Radio value="bridge">Bridge</Radio>
         </Radio.Group>
@@ -136,6 +149,7 @@ function IdentityFields(props: { isEdit: boolean }) {
         rules={[
           { required: true, max: TEXT_MAX, message: "1–64 karakter" },
           { pattern: /^[\x20-\x7e]*$/, message: "Hanya karakter biasa" },
+          nameRule,
         ]}
       >
         <Input />
@@ -147,7 +161,7 @@ function IdentityFields(props: { isEdit: boolean }) {
   );
 }
 
-function LinkFields(props: { tr069Vlan?: string }) {
+function LinkFields(props: { tr069Vlans: string[] }) {
   return (
     <>
       <Form.Item
@@ -156,7 +170,7 @@ function LinkFields(props: { tr069Vlan?: string }) {
         extra="0 = tanpa VLAN"
         rules={[
           { type: "number", min: 0, max: VLAN_MAX, message: "0–4094" },
-          vlanRule(props.tr069Vlan),
+          vlanRule(props.tr069Vlans),
         ]}
       >
         <InputNumber precision={0} />
@@ -190,7 +204,7 @@ export function AcsWanModal(props: {
   const mutation = isEdit ? update : add;
   const type = Form.useWatch("type", form);
   const mode = Form.useWatch("mode", form);
-  const tr069Vlan = summary.wan.find((w) => w.tr069)?.vlan;
+  const tr069Vlans = summary.wan.filter((w) => w.tr069).map((w) => w.vlan);
 
   const submit = (v: WanValues) =>
     mutation.mutate(specFrom(v, wan?.path), {
@@ -226,9 +240,9 @@ export function AcsWanModal(props: {
         onFinish={submit}
       >
         <IdentityFields isEdit={isEdit} />
-        <LinkFields tr069Vlan={tr069Vlan} />
+        <LinkFields tr069Vlans={tr069Vlans} />
         {mode === "route" && (
-          <RouteFields isPppoe={type === "pppoe"} isEdit={isEdit} />
+          <RouteFields isPppoe={type === "pppoe"} currentDns={wan?.dns} />
         )}
         <Form.Item
           label="MTU"

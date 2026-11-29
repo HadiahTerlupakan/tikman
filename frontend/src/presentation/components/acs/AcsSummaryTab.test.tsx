@@ -96,10 +96,8 @@ const summary: AcsSummary = {
   hosts: [],
 };
 
-function renderTab(canOperate: boolean) {
-  render(
-    <AcsSummaryTab summary={summary} deviceId="d-1" canOperate={canOperate} />,
-  );
+function renderTab(canOperate: boolean, s: AcsSummary = summary) {
+  render(<AcsSummaryTab summary={s} deviceId="d-1" canOperate={canOperate} />);
 }
 
 async function openWifi(ssid: string) {
@@ -317,11 +315,83 @@ describe("AcsSummaryTab WAN connections", () => {
       ip: "",
       mask: "",
       gateway: "",
-      dns: ["8.8.8.8"],
+      dns: [],
       mtu: 1492,
       bind: ["LAN1"],
     });
     expect(spec).not.toHaveProperty("password");
+  });
+
+  it("starts DNS empty on edit, shows the current one, and sends none when only the name changed", async () => {
+    renderTab(true);
+    await userEvent.click(wanCard("PPP").getByRole("button", { name: "Ubah" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByLabelText("DNS")).toHaveValue("");
+    expect(
+      dialog.getByText("Kosongkan agar DNS tidak diubah"),
+    ).toBeInTheDocument();
+    expect(dialog.getByText("Sekarang: 8.8.8.8")).toBeInTheDocument();
+    const name = dialog.getByLabelText("Nama koneksi");
+    await userEvent.clear(name);
+    await userEvent.type(name, "PPP-2");
+    await save(dialog);
+    await waitFor(() => expect(m.update).toHaveBeenCalled());
+    expect(m.update.mock.calls[0][0]).toMatchObject({ name: "PPP-2", dns: [] });
+  });
+
+  it("requires the PPPoE username on edit", async () => {
+    renderTab(true);
+    await userEvent.click(wanCard("PPP").getByRole("button", { name: "Ubah" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    await userEvent.clear(dialog.getByLabelText("User PPPoE"));
+    await save(dialog);
+    expect(await dialog.findByText("1–64 karakter")).toBeInTheDocument();
+    expect(m.update).not.toHaveBeenCalled();
+  });
+
+  it("locks the mode of a bridge on edit and keeps sending bridge", async () => {
+    const bridge: AcsWan = { ...ppp, name: "BR", mode: "bridge", nat: false };
+    renderTab(true, { ...summary, wan: [tr069, bridge] });
+    await userEvent.click(wanCard("BR").getByRole("button", { name: "Ubah" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByLabelText("Route")).toBeDisabled();
+    expect(dialog.getByLabelText("Bridge")).toBeDisabled();
+    await save(dialog);
+    await waitFor(() => expect(m.update).toHaveBeenCalled());
+    expect(m.update.mock.calls[0][0]).toMatchObject({ mode: "bridge" });
+  });
+
+  it("refuses TR069 in a custom connection's name", async () => {
+    const dialog = await openAdd();
+    await userEvent.type(dialog.getByLabelText("Nama koneksi"), "my_tr069");
+    await save(dialog);
+    expect(
+      await dialog.findByText("Nama tidak boleh memuat TR069"),
+    ).toBeInTheDocument();
+    expect(m.add).not.toHaveBeenCalled();
+  });
+
+  it("refuses the VLAN of every TR-069 connection", async () => {
+    const second: AcsWan = {
+      ...tr069,
+      path: wanBase + "WANIPConnection.3.",
+      name: "2_TR069_VID_100",
+      vlan: "100",
+    };
+    renderTab(true, { ...summary, wan: [tr069, second, ppp] });
+    await userEvent.click(
+      screen.getByRole("button", { name: "Tambah koneksi" }),
+    );
+    const dialog = within(await screen.findByRole("dialog"));
+    await userEvent.type(dialog.getByLabelText("Nama koneksi"), "X");
+    const vlan = dialog.getByLabelText("VLAN");
+    await userEvent.clear(vlan);
+    await userEvent.type(vlan, "100");
+    await save(dialog);
+    expect(
+      await dialog.findByText("VLAN ini dipakai koneksi TR-069"),
+    ).toBeInTheDocument();
+    expect(m.add).not.toHaveBeenCalled();
   });
 
   it("deletes a connection only after confirmation", async () => {

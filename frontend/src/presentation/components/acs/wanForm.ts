@@ -64,7 +64,8 @@ export function valuesFrom(w: AcsWan): WanValues {
     ip: w.ip,
     mask: w.mask,
     gateway: w.gateway,
-    dns: w.dns.join(", "),
+    // Empty means "leave DNS as it is"; the current list is shown beside it.
+    dns: "",
     mtu: w.mtu,
     bind: w.bind,
   };
@@ -119,6 +120,15 @@ export const dnsRule: Rule = {
   },
 };
 
+// The summary flags a connection named TR069 as acsd's own and hides its
+// edit and delete, so a custom one may not take that name.
+export const nameRule: Rule = {
+  validator: async (_, value?: string) => {
+    if (/tr069/i.test(value ?? ""))
+      throw new Error("Nama tidak boleh memuat TR069");
+  },
+};
+
 export const mtuRule: Rule = {
   validator: async (_, value?: number | null) => {
     if (value && (value < MTU_MIN || value > MTU_MAX))
@@ -127,10 +137,11 @@ export const mtuRule: Rule = {
 };
 
 // Sharing the TR-069 VLAN would cut acsd off from the ONT.
-export function vlanRule(tr069Vlan?: string): Rule {
+// The F670 carries two (VLAN 100 and 1012), so every one is checked.
+export function vlanRule(tr069Vlans: string[]): Rule {
   return {
     validator: async (_, value?: number | null) => {
-      if (value && tr069Vlan && String(value) === tr069Vlan)
+      if (value && tr069Vlans.includes(String(value)))
         throw new Error("VLAN ini dipakai koneksi TR-069");
     },
   };

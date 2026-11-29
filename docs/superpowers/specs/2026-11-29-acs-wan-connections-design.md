@@ -159,8 +159,12 @@ offers only real ports; SSIDs come from `wifi`.
   koneksi <name>? Layanan di koneksi ini akan putus"). TR069 WAN: neither.
   The existing "Ubah PPPoE" button is replaced by "Ubah".
 - One form modal for add and edit. Fields show or hide by type/mode/addressing;
-  type is fixed on edit. Bind is a checkbox group of LAN1..LAN{lan_ports} and
-  the SSIDs. Client-side validation mirrors the server's.
+  type and mode are fixed on edit. Bind is a checkbox group of
+  LAN1..LAN{lan_ports} and the SSIDs. Client-side validation mirrors the
+  server's: a PPPoE route needs a username on edit too, the name may not
+  contain TR069, and the VLAN of every TR-069 WAN is refused. DNS starts empty
+  on edit ("Kosongkan agar DNS tidak diubah", current DNS shown beside it) and
+  empty sends `dns: []`, unchanged; on add, empty means DNS from the server.
 - Success/queued/error toasts via `announceResult` / `announceError`.
 
 ## Verification before use
