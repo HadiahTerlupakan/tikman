@@ -1,6 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AcsDeviceRepository } from "@/infrastructure/repositories";
-import type { AcsAction } from "@/domain/entities";
+import type {
+  AcsAction,
+  AcsPppoeChange,
+  AcsWifiChange,
+} from "@/domain/entities";
 
 const repository = new AcsDeviceRepository();
 
@@ -35,6 +39,23 @@ export function useAcsAction(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (action: AcsAction) => repository.act(id, action),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: deviceKey(id) }),
+  });
+}
+
+export function useAcsSetWifi(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { index: number; change: AcsWifiChange }) =>
+      repository.setWifi(id, v.index, v.change),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: deviceKey(id) }),
+  });
+}
+
+export function useAcsSetPppoe(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (change: AcsPppoeChange) => repository.setPppoe(id, change),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: deviceKey(id) }),
   });
 }

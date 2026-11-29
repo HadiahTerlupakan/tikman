@@ -19,6 +19,7 @@ export default function AcsDeviceDetailPage() {
   const { id = "" } = useParams();
   const { data: device, isLoading } = useAcsDevice(id);
   const role = useAuthStore((state) => state.user?.role);
+  const canOperate = role !== undefined && OPERATORS.includes(role);
 
   if (!device) {
     return <Spin spinning={isLoading} style={{ width: "100%", padding: 24 }} />;
@@ -27,12 +28,7 @@ export default function AcsDeviceDetailPage() {
   return (
     <Card
       title={device.serialNumber}
-      extra={
-        <AcsActions
-          deviceId={id}
-          canOperate={role !== undefined && OPERATORS.includes(role)}
-        />
-      }
+      extra={<AcsActions deviceId={id} canOperate={canOperate} />}
     >
       <Descriptions size="small" column={{ xs: 1, md: 3 }}>
         <Descriptions.Item label="Status">
@@ -65,7 +61,13 @@ export default function AcsDeviceDetailPage() {
           {
             key: "summary",
             label: "Ringkasan",
-            children: <AcsSummaryTab summary={device.summary} />,
+            children: (
+              <AcsSummaryTab
+                summary={device.summary}
+                deviceId={id}
+                canOperate={canOperate}
+              />
+            ),
           },
           {
             key: "tasks",

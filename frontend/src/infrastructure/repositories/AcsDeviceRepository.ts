@@ -6,6 +6,8 @@ import type {
   AcsDeviceDetail,
   AcsDeviceRow,
   AcsParameter,
+  AcsPppoeChange,
+  AcsWifiChange,
 } from "@/domain/entities";
 
 export class AcsDeviceRepository {
@@ -27,6 +29,21 @@ export class AcsDeviceRepository {
 
   async act(id: string, action: AcsAction): Promise<AcsActionResult> {
     return (await apiClient.post(API_ENDPOINTS.ACS_DEVICE_ACTION(id, action)))
+      .data;
+  }
+
+  async setWifi(
+    id: string,
+    index: number,
+    change: AcsWifiChange,
+  ): Promise<AcsActionResult> {
+    return (
+      await apiClient.post(API_ENDPOINTS.ACS_DEVICE_WIFI(id, index), change)
+    ).data;
+  }
+
+  async setPppoe(id: string, change: AcsPppoeChange): Promise<AcsActionResult> {
+    return (await apiClient.post(API_ENDPOINTS.ACS_DEVICE_PPPOE(id), change))
       .data;
   }
 }

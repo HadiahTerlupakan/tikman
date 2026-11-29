@@ -10,6 +10,7 @@ const fullSummary: AcsDeviceDetail["summary"] = {
   uptimeSeconds: 3780,
   wan: [
     {
+      path: "InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.",
       name: "INTERNET",
       kind: "ppp",
       status: "Connected",
@@ -21,6 +22,8 @@ const fullSummary: AcsDeviceDetail["summary"] = {
   wifi: [
     {
       index: 1,
+      path: "InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.",
+      security: "WPAand11i",
       ssid: "Contoh-WiFi",
       band: "2.4GHz",
       status: "Up",
@@ -30,6 +33,8 @@ const fullSummary: AcsDeviceDetail["summary"] = {
     },
     {
       index: 2,
+      path: "InternetGatewayDevice.LANDevice.1.WLANConfiguration.2.",
+      security: "WPAand11i",
       ssid: "Contoh-WiFi-Mati",
       band: "2.4GHz",
       status: "Disabled",

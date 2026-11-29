@@ -20,6 +20,7 @@ export interface AcsDeviceRow {
 }
 
 export interface AcsWan {
+  path: string;
   name: string;
   kind: "ppp" | "ip";
   status: string;
@@ -31,7 +32,10 @@ export interface AcsWan {
 
 export interface AcsWifi {
   index: number;
+  path: string;
   ssid: string;
+  // TR-098 BeaconType: "Basic" is an open (or WEP) SSID.
+  security: string;
   band: string;
   status: string;
   channel: string;
@@ -100,4 +104,15 @@ export interface AcsParameter {
 export interface AcsActionResult {
   task?: AcsTask;
   woken: boolean;
+}
+
+export interface AcsWifiChange {
+  ssid?: string;
+  password?: string;
+  enabled?: boolean;
+}
+
+export interface AcsPppoeChange {
+  username: string;
+  password?: string;
 }

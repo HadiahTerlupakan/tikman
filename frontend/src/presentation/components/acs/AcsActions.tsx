@@ -1,18 +1,14 @@
-import { Button, Popconfirm, Space, message } from "antd";
+import { Button, Popconfirm, Space } from "antd";
 import type { AcsAction, AcsActionResult } from "@/domain/entities";
 import { useAcsAction } from "@/application/hooks/useAcsDevices";
+import { announceError, announceResult } from "./announceResult";
 
 export function AcsActions(props: { deviceId: string; canOperate: boolean }) {
   const action = useAcsAction(props.deviceId);
   const run = (a: AcsAction) =>
     action.mutate(a, {
-      onSuccess: (res: AcsActionResult) =>
-        res.woken
-          ? message.success("ONT dipanggil")
-          : message.info(
-              "Tugas diantrekan; berjalan saat ONT inform berikutnya (≤5 menit)",
-            ),
-      onError: () => message.error("Aksi gagal dijalankan"),
+      onSuccess: (res: AcsActionResult) => announceResult(res, "ONT dipanggil"),
+      onError: announceError,
     });
 
   return (
