@@ -17,6 +17,8 @@ type ACSSummary struct {
 	WiFi          []ACSWifi   `json:"wifi"`
 	Hosts         []ACSHost   `json:"hosts"`
 	Optical       *ACSOptical `json:"optical,omitempty"`
+	// LanPorts counts LANEthernetInterfaceConfig instances, the ports a WAN can bind.
+	LanPorts int `json:"lan_ports"`
 }
 
 // ACSWan is one WAN connection; Kind is "ppp" or "ip".
@@ -29,6 +31,24 @@ type ACSWan struct {
 	Username      string `json:"username"`
 	VLAN          string `json:"vlan"`
 	UptimeSeconds *int64 `json:"uptime_seconds,omitempty"`
+	Enabled       bool   `json:"enabled"`
+	// Mode is "route" or "bridge", from ConnectionType.
+	Mode        string `json:"mode"`
+	Service     string `json:"service"`
+	NAT         bool   `json:"nat"`
+	Priority    int    `json:"priority"`
+	VLANEnabled bool   `json:"vlan_enabled"`
+	// Bind labels the ports in X_ZTE-COM_LanInterface: "LAN1".., "SSID1"...
+	Bind []string `json:"bind"`
+	// Addressing is "dhcp" or "static" on IP connections, empty on PPP.
+	Addressing string   `json:"addressing"`
+	Mask       string   `json:"mask"`
+	Gateway    string   `json:"gateway"`
+	DNS        []string `json:"dns"`
+	// MTU is MaxMRUSize on PPP connections, MaxMTUSize on IP ones.
+	MTU int `json:"mtu"`
+	// TR069 marks the management connection acsd reaches the CPE through.
+	TR069 bool `json:"tr069"`
 }
 
 // ACSWifi is one WLANConfiguration instance.
@@ -66,6 +86,8 @@ var (
 	acsWifiRe = regexp.MustCompile(`^LANDevice\.\d+\.WLANConfiguration\.(\d+)\.([^.]+)$`)
 	acsHostRe = regexp.MustCompile(`^LANDevice\.\d+\.Hosts\.Host\.(\d+)\.([^.]+)$`)
 	acsPONRe  = regexp.MustCompile(`^WANDevice\.(\d+)\.X_ZTE-COM_WANPONInterfaceConfig\.([^.]+)$`)
+	acsLANRe  = regexp.MustCompile(`^LANDevice\.\d+\.LANEthernetInterfaceConfig\.(\d+)\.[^.]+$`)
+	acsBindRe = regexp.MustCompile(`\.(LANEthernetInterfaceConfig|WLANConfiguration)\.(\d+)\.?$`)
 )
 
 const acsRootTR098 = "InternetGatewayDevice."
@@ -120,6 +142,7 @@ func atois(ss ...string) []int {
 // tree it does not recognise (TR-181, another vendor) gives an empty summary.
 func SummarizeACS(params []models.ACSParameter) ACSSummary {
 	wan, wifi, hosts, pon := acsGroup{}, acsGroup{}, acsGroup{}, acsGroup{}
+	lanPorts := map[string]bool{}
 	var s ACSSummary
 	for _, p := range params {
 		path, ok := strings.CutPrefix(p.Path, acsRootTR098)
@@ -136,8 +159,11 @@ func SummarizeACS(params []models.ACSParameter) ACSSummary {
 			hosts.set(m[1], atois(m[1]), p.Path, m[2], p.Value)
 		} else if m := acsPONRe.FindStringSubmatch(path); m != nil {
 			pon.set(m[1], atois(m[1]), p.Path, m[2], p.Value)
+		} else if m := acsLANRe.FindStringSubmatch(path); m != nil {
+			lanPorts[m[1]] = true
 		}
 	}
+	s.LanPorts = len(lanPorts)
 	s.WAN, s.WiFi, s.Hosts = summarizeWAN(wan), summarizeWifi(wifi), summarizeHosts(hosts)
 	s.Optical = summarizeOptical(pon)
 	return s
@@ -158,11 +184,57 @@ func summarizeWAN(g acsGroup) []ACSWan {
 		if f.order[2] == 1 {
 			kind = "ppp"
 		}
-		v := f.values
-		out = append(out, ACSWan{
-			Path: f.path, Name: v["Name"], Kind: kind, Status: v["ConnectionStatus"], IP: v["ExternalIPAddress"],
-			Username: v["Username"], VLAN: v["X_ZTE-COM_VLANID"], UptimeSeconds: parseInt64(v["Uptime"]),
-		})
+		out = append(out, wanFields(f.path, kind, f.values))
+	}
+	return out
+}
+
+func wanFields(path, kind string, v map[string]string) ACSWan {
+	w := ACSWan{
+		Path: path, Name: v["Name"], Kind: kind, Status: v["ConnectionStatus"], IP: v["ExternalIPAddress"],
+		Username: v["Username"], VLAN: v["X_ZTE-COM_VLANID"], UptimeSeconds: parseInt64(v["Uptime"]),
+		Enabled: isTrue(v["Enable"]), Mode: "route", Service: v["X_ZTE-COM_ServiceList"], NAT: isTrue(v["NATEnabled"]),
+		VLANEnabled: isTrue(v["X_ZTE-COM_VLANEnable"]), Bind: bindLabels(v["X_ZTE-COM_LanInterface"]),
+		Addressing: strings.ToLower(v["AddressingType"]), Mask: v["SubnetMask"], Gateway: v["DefaultGateway"],
+		DNS: splitList(v["DNSServers"]), MTU: atois(v["MaxMTUSize"])[0],
+		Priority: atois(v["X_ZTE-COM_8021P"])[0], TR069: isTR069(v["X_ZTE-COM_ServiceList"], v["Name"]),
+	}
+	if strings.Contains(v["ConnectionType"], "Bridged") {
+		w.Mode = "bridge"
+	}
+	if kind == "ppp" {
+		w.MTU = atois(v["MaxMRUSize"])[0]
+	}
+	return w
+}
+
+func isTR069(service, name string) bool {
+	return strings.Contains(strings.ToUpper(service), "TR069") || strings.Contains(strings.ToUpper(name), "TR069")
+}
+
+// bindLabels turns the LanInterface path list into the labels the form shows.
+func bindLabels(raw string) []string {
+	out := []string{}
+	for _, p := range splitList(raw) {
+		m := acsBindRe.FindStringSubmatch(p)
+		if m == nil {
+			continue
+		}
+		label := "LAN"
+		if m[1] == "WLANConfiguration" {
+			label = "SSID"
+		}
+		out = append(out, label+m[2])
+	}
+	return out
+}
+
+func splitList(raw string) []string {
+	out := []string{}
+	for _, s := range strings.Split(raw, ",") {
+		if s = strings.TrimSpace(s); s != "" {
+			out = append(out, s)
+		}
 	}
 	return out
 }

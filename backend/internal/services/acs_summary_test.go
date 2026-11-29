@@ -31,10 +31,33 @@ func zteF609Params() []models.ACSParameter {
 		igdWCD+"WANPPPConnection.2.ExternalIPAddress", "10.10.9.9",
 		igdWCD+"WANPPPConnection.2.X_ZTE-COM_VLANID", "217",
 		igdWCD+"WANPPPConnection.2.Uptime", "600",
+		igdWCD+"WANPPPConnection.2.Enable", "1",
+		igdWCD+"WANPPPConnection.2.ConnectionType", "IP_Routed",
+		igdWCD+"WANPPPConnection.2.NATEnabled", "1",
+		igdWCD+"WANPPPConnection.2.X_ZTE-COM_VLANEnable", "1",
+		igdWCD+"WANPPPConnection.2.X_ZTE-COM_8021P", "0",
+		igdWCD+"WANPPPConnection.2.X_ZTE-COM_ServiceList", "INTERNET",
+		igdWCD+"WANPPPConnection.2.X_ZTE-COM_LanInterface", "",
+		igdWCD+"WANPPPConnection.2.X_ZTE-COM_IPMode", "IPv4",
+		igdWCD+"WANPPPConnection.2.DNSEnabled", "1",
+		igdWCD+"WANPPPConnection.2.DNSOverrideAllowed", "0",
+		igdWCD+"WANPPPConnection.2.DNSServers", "",
+		igdWCD+"WANPPPConnection.2.ConnectionTrigger", "AlwaysOn",
+		igdWCD+"WANPPPConnection.2.MaxMRUSize", "1492",
 		igdWCD+"WANIPConnection.1.Name", "omci_ipv4_dhcp_2",
 		igdWCD+"WANIPConnection.1.ConnectionStatus", "Connected",
 		igdWCD+"WANIPConnection.1.ExternalIPAddress", "10.12.0.50",
 		igdWCD+"WANIPConnection.1.X_ZTE-COM_VLANID", "1012",
+		igdWCD+"WANIPConnection.1.X_ZTE-COM_VLANEnable", "1",
+		igdWCD+"WANIPConnection.1.X_ZTE-COM_ServiceList", "VoIP_TR069",
+		igdWCD+"WANIPConnection.1.ConnectionType", "IP_Routed",
+		igdWCD+"WANIPConnection.1.AddressingType", "DHCP",
+		igdWCD+"WANIPConnection.1.Enable", "1",
+		igdWCD+"WANIPConnection.1.MaxMTUSize", "1500",
+		igdLAN+"LANEthernetInterfaceConfig.1.Enable", "1",
+		igdLAN+"LANEthernetInterfaceConfig.2.Enable", "1",
+		igdLAN+"LANEthernetInterfaceConfig.3.Enable", "1",
+		igdLAN+"LANEthernetInterfaceConfig.4.Enable", "1",
 		igdLAN+"WLANConfiguration.2.SSID", "Contoh-WiFi-2",
 		igdLAN+"WLANConfiguration.2.Enable", "0",
 		igdLAN+"WLANConfiguration.1.SSID", "Contoh-WiFi",
@@ -81,6 +104,22 @@ func TestSummarize_ZTEF609(t *testing.T) {
 	assert.Equal(t, igdWCD+"WANPPPConnection.2.", ppp.Path)
 	require.NotNil(t, ppp.UptimeSeconds)
 	assert.Equal(t, int64(600), *ppp.UptimeSeconds)
+	assert.True(t, ppp.Enabled)
+	assert.Equal(t, "route", ppp.Mode)
+	assert.Equal(t, "INTERNET", ppp.Service)
+	assert.True(t, ppp.NAT)
+	assert.True(t, ppp.VLANEnabled)
+	assert.Equal(t, 1492, ppp.MTU)
+	assert.Empty(t, ppp.Bind)
+	assert.Empty(t, ppp.DNS)
+	assert.False(t, ppp.TR069)
+
+	ip := s.WAN[0]
+	assert.Equal(t, "ip", ip.Kind)
+	assert.True(t, ip.TR069)
+	assert.Equal(t, "dhcp", ip.Addressing)
+	assert.Equal(t, 1500, ip.MTU)
+	assert.Equal(t, 4, s.LanPorts)
 
 	require.Len(t, s.WiFi, 2)
 	assert.Equal(t, 1, s.WiFi[0].Index)
@@ -122,4 +161,39 @@ func TestSummarize_RxPowerZeroIsNoSignal(t *testing.T) {
 	require.NotNil(t, s.Optical)
 	assert.Nil(t, s.Optical.RxDBm)
 	assert.NotNil(t, s.Optical.TxDBm)
+}
+
+func TestSummarize_WANEditFields(t *testing.T) {
+	ip := igdWCD + "WANIPConnection.3."
+	s := SummarizeACS(acsParams(
+		ip+"Name", "IPTV",
+		ip+"ConnectionType", "PPPoE_Bridged",
+		ip+"X_ZTE-COM_8021P", "5",
+		ip+"X_ZTE-COM_LanInterface", "InternetGatewayDevice.LANDevice.1.LANEthernetInterfaceConfig.2,InternetGatewayDevice.LANDevice.1.WLANConfiguration.3",
+		ip+"AddressingType", "Static",
+		ip+"SubnetMask", "255.255.255.0",
+		ip+"DefaultGateway", "10.1.1.1",
+		ip+"DNSServers", "8.8.8.8, 1.1.1.1",
+		ip+"X_ZTE-COM_ServiceList", "OTHER",
+	))
+	require.Len(t, s.WAN, 1)
+	w := s.WAN[0]
+	assert.Equal(t, "bridge", w.Mode)
+	assert.Equal(t, 5, w.Priority)
+	assert.Equal(t, []string{"LAN2", "SSID3"}, w.Bind)
+	assert.Equal(t, "static", w.Addressing)
+	assert.Equal(t, "255.255.255.0", w.Mask)
+	assert.Equal(t, "10.1.1.1", w.Gateway)
+	assert.Equal(t, []string{"8.8.8.8", "1.1.1.1"}, w.DNS)
+	assert.Equal(t, "OTHER", w.Service)
+	assert.False(t, w.Enabled)
+	assert.False(t, w.TR069)
+	assert.Equal(t, 0, s.LanPorts)
+}
+
+// Some firmwares name the management WAN instead of listing TR069 as a service.
+func TestSummarize_TR069ByName(t *testing.T) {
+	s := SummarizeACS(acsParams(igdWCD+"WANPPPConnection.1.Name", "1_tr069_R_VID_1012"))
+	require.Len(t, s.WAN, 1)
+	assert.True(t, s.WAN[0].TR069)
 }
