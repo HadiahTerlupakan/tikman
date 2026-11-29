@@ -44,8 +44,10 @@ type ACSWifiChange struct {
 	Enabled  *bool   `json:"enabled"`
 }
 
-// ACSPPPoEChange is a new PPPoE account; an empty Password keeps the old one.
+// ACSPPPoEChange is a new account for the PPP connection at Path (as the
+// summary names it); an empty Password keeps the old one.
 type ACSPPPoEChange struct {
+	Path     string `json:"path"`
 	Username string `json:"username"`
 	Password string `json:"password"`
 }
@@ -148,8 +150,9 @@ func (s *ACSDeviceService) SetWiFi(ctx context.Context, id uuid.UUID, index int,
 	return s.queueSet(ctx, id, params, actor, acsSetWiFiAudit, before, after)
 }
 
-// SetPPPoE queues a new account on the device's PPPoE connection: the first
-// PPP WAN that has a username, the one the list page shows.
+// SetPPPoE queues a new account on the PPP connection the operator picked.
+// The path must be one of the device's own PPP WANs, and never the TR-069
+// management WAN, whose loss would cut acsd off from the device.
 func (s *ACSDeviceService) SetPPPoE(ctx context.Context, id uuid.UUID, c ACSPPPoEChange, actor uuid.UUID) (*ACSActionResult, error) {
 	if err := c.validate(); err != nil {
 		return nil, err
@@ -160,13 +163,15 @@ func (s *ACSDeviceService) SetPPPoE(ctx context.Context, id uuid.UUID, c ACSPPPo
 	}
 	var ppp *ACSWan
 	for i := range sum.WAN {
-		if sum.WAN[i].Kind == "ppp" && sum.WAN[i].Username != "" {
+		if sum.WAN[i].Kind == "ppp" && sum.WAN[i].Path == c.Path {
 			ppp = &sum.WAN[i]
-			break
 		}
 	}
 	if ppp == nil {
 		return nil, fmt.Errorf("%w: koneksi PPPoE", ErrACSTargetMissing)
+	}
+	if strings.Contains(strings.ToUpper(ppp.Name), "TR069") {
+		return nil, invalid("koneksi TR069 dipakai ACS dan tidak boleh diubah")
 	}
 	params := []acsSetParam{{Name: ppp.Path + "Username", Value: c.Username, Type: xsdTypeString}}
 	after := map[string]interface{}{"username": c.Username}

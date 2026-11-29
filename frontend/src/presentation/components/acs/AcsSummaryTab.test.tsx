@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { AcsSummary } from "@/domain/entities";
 import { AcsSummaryTab } from "./AcsSummaryTab";
@@ -64,6 +64,38 @@ async function openWifi(ssid: string) {
 }
 
 describe("AcsSummaryTab changes", () => {
+  it("saving PPPoE unchanged sends nothing, since a write drops the line", async () => {
+    m.pppoe.mockReset();
+    renderTab(true);
+    await userEvent.click(screen.getByRole("button", { name: "Ubah PPPoE" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Simpan" }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(m.pppoe).not.toHaveBeenCalled();
+  });
+
+  it("offers no PPPoE change on the TR069 connection", () => {
+    const tr069 = {
+      ...summary.wan[0],
+      path: "x.WANPPPConnection.1.",
+      name: "1_TR069_R_VID_1012",
+    };
+    render(
+      <AcsSummaryTab
+        summary={{ ...summary, wan: [tr069] }}
+        deviceId="d-1"
+        canOperate
+      />,
+    );
+    expect(
+      screen.queryByRole("button", { name: "Ubah PPPoE" }),
+    ).not.toBeInTheDocument();
+  });
+
   beforeEach(() => {
     m.wifi.mockReset();
     m.pppoe.mockReset();
@@ -149,7 +181,11 @@ describe("AcsSummaryTab changes", () => {
       within(dialog).getByRole("button", { name: "Simpan" }),
     );
     expect(m.pppoe).toHaveBeenCalledWith(
-      { username: "pelanggan-002", password: "rahasia" },
+      {
+        path: "InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.2.",
+        username: "pelanggan-002",
+        password: "rahasia",
+      },
       expect.anything(),
     );
   });

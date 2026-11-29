@@ -56,7 +56,7 @@ func TestACSSetRoutes_TechnicianSetsWiFiAndPPPoE(t *testing.T) {
 	assert.NotContains(t, rec.Body.String(), "kunci-baru-123")
 	assert.NotContains(t, rec.Body.String(), "payload")
 
-	rec = e.post(models.UserRoleTechnician, "/api/v1/acs/devices/"+id+"/pppoe", `{"username":"pelanggan-002","password":"p"}`)
+	rec = e.post(models.UserRoleTechnician, "/api/v1/acs/devices/"+id+"/pppoe", `{"path":"InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.2.","username":"pelanggan-002","password":"p"}`)
 	assert.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())
 }
 

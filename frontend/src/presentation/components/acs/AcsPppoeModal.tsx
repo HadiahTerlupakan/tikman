@@ -9,17 +9,26 @@ export function AcsPppoeModal(props: {
   onClose: () => void;
 }) {
   const { wan, onClose } = props;
-  const [form] = Form.useForm<AcsPppoeChange>();
+  const [form] = Form.useForm<{ username: string; password?: string }>();
   const setPppoe = useAcsSetPppoe(props.deviceId);
 
-  const submit = (v: AcsPppoeChange) =>
-    setPppoe.mutate(v.password ? v : { username: v.username }, {
+  const submit = (v: { username: string; password?: string }) => {
+    // Any write to the connection restarts PPP on ZTE: an unchanged form
+    // would drop the customer for nothing.
+    if (v.username === wan.username && !v.password) {
+      onClose();
+      return;
+    }
+    const change: AcsPppoeChange = { path: wan.path, username: v.username };
+    if (v.password) change.password = v.password;
+    setPppoe.mutate(change, {
       onSuccess: (res) => {
         announceResult(res, "Akun PPPoE dikirim ke ONT");
         onClose();
       },
       onError: announceError,
     });
+  };
 
   return (
     <Modal

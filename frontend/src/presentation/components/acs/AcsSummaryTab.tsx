@@ -67,7 +67,8 @@ export function AcsSummaryTab(props: {
                   extra={
                     canOperate &&
                     w.kind === "ppp" &&
-                    w.username && (
+                    w.username &&
+                    !/TR069/i.test(w.name) && (
                       <Button size="small" onClick={() => setEditWan(w)}>
                         Ubah PPPoE
                       </Button>

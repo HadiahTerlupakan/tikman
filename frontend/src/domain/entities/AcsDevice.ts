@@ -113,6 +113,8 @@ export interface AcsWifiChange {
 }
 
 export interface AcsPppoeChange {
+  // The PPP connection's path, as the summary names it.
+  path: string;
   username: string;
   password?: string;
 }

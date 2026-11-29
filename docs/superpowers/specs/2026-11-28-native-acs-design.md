@@ -183,8 +183,11 @@ unlinked but usable, and is listed under "Belum terhubung ke ONT".
 - Body limit 4 MB (a full GetParameterValues of a TR-098 tree can pass 2 MB).
 - No `cmd/cpesim`: the fake CPE lives in the tests.
 - Summon, refresh and reboot have a UI since Phase 2a (`/acs` and
-  `/acs/:id`); set WiFi, set PPPoE and factory reset still have none, and are
-  inserted with SQL and woken with `redis-cli PUBLISH acs:wake <device id>`.
+  `/acs/:id`); set WiFi (SSID, WPA passphrase, on/off per SSID) and set PPPoE
+  (per PPP connection, never the TR069 one) since Phase 2b, for technicians
+  and admins. Factory reset still has none. A `set` payload's passwords are
+  encrypted; acsd stores the values the CPE accepted, so the page shows them
+  without a refresh.
 - Bootstrap admits any serial, GenieACS-style (2026-11-29: the HSGQ KRY OLT
   was not in TikMan, and requiring it first blocked the cutover; the source
   allowlist and the isolated TR-069 VLAN gate who can reach acsd). A known
