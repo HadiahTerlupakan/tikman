@@ -223,6 +223,22 @@ describe("AcsDeviceDetailPage", () => {
     ).toBeInTheDocument();
   });
 
+  it("says a reboot is under way, not that data is coming", async () => {
+    state.mutate.mockImplementation((_a, opts) =>
+      opts.onSuccess({ woken: true }),
+    );
+    renderAs(UserRole.TECHNICIAN);
+    await userEvent.click(screen.getByRole("button", { name: "Reboot" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Ya, reboot" }),
+    );
+    expect(
+      await screen.findByText(
+        "Perintah reboot dikirim; ONT kembali sekitar 1 menit",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("lets an operator re-read every parameter", async () => {
     renderAs(UserRole.TECHNICIAN);
     await userEvent.click(screen.getByRole("tab", { name: "Parameter" }));

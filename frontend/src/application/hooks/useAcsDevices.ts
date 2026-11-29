@@ -28,6 +28,8 @@ export function useAcsParameters(id: string, prefix: string) {
   return useQuery({
     queryKey: ["acs", "device", id, "parameters", prefix],
     queryFn: () => repository.parameters(id, prefix),
+    // A re-read lands seconds after the click that invalidated this table.
+    refetchInterval: 15_000,
   });
 }
 
