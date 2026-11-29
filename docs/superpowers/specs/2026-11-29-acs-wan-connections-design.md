@@ -110,19 +110,31 @@ Mapping to leaves (route PPPoE shown; bridge sets `ConnectionType`
 `Enable`, `Name`, `ConnectionType`, `NATEnabled`, `X_ZTE-COM_VLANEnable`
 (VLANID>0), `X_ZTE-COM_VLANID`, `X_ZTE-COM_8021P`, `X_ZTE-COM_ServiceList`,
 `X_ZTE-COM_LanInterface`, `X_ZTE-COM_IPMode`=`IPv4`, `DNSEnabled`=1,
-`DNSOverrideAllowed` + `DNSServers` (when DNS given), `ConnectionTrigger`
+`DNSServers` (only when DNS given), `ConnectionTrigger`
 `AlwaysOn` (PPP), `MaxMRUSize` / `MaxMTUSize`, `Username`, `Password`
 (secret), `AddressingType`, `ExternalIPAddress`, `SubnetMask`,
 `DefaultGateway`. Bridge mode always creates a `WANPPPConnection` (both object
 types list `PPPoE_Bridged`; shortcut until verified on the ONT).
+`DNSOverrideAllowed` is never written: TR-098's meaning is the opposite of
+"use these servers" and ZTE's is unverified.
 
-Placement on add: the `WANConnectionDevice.N.` that holds the TR-069
-connection (ZTE keeps every WAN there); object table `WANPPPConnection.` for
+On edit only the leaves the form controls are sent, and only those that
+differ from the stored tree: `ConnectionType`, `X_ZTE-COM_IPMode`,
+`DNSEnabled` and `ConnectionTrigger` are add-time only, so a connection made
+elsewhere (`IP_Bridged`, `IPv4&IPv6`, `OnDemand`) keeps them. Empty `dns` on
+edit means unchanged. A tagged VLAN change sends `X_ZTE-COM_VLANID` together
+with `X_ZTE-COM_VLANEnable`=1 (ZTE applies them as a pair); untagged sends
+`X_ZTE-COM_VLANEnable`=0 only. Mode cannot change on edit.
+
+Placement on add: the `WANConnectionDevice.N.` that holds a TR-069
+connection (ZTE keeps every WAN there; an F670's two management WANs share it); object table `WANPPPConnection.` for
 PPPoE and bridge, `WANIPConnection.` for IPoE.
 
 Refusals (400, `ErrACSInvalidChange` with Indonesian text): invalid fields
-above; a VLAN equal to the TR-069 connection's VLAN; a bind target the device
-lacks. Refusals (422, `ErrACSTargetMissing`): PUT/DELETE path that is not one
+above; a VLAN equal to any TR-069 connection's VLAN (an F670 has `TR069` on
+VLAN 100 and `omci_ipv4_dhcp_2` on 1012); a Name containing `TR069`
+(case-insensitive); a mode change on edit ("mode tidak bisa diubah; hapus lalu
+tambah koneksi baru"); a bind target the device lacks. Refusals (422, `ErrACSTargetMissing`): PUT/DELETE path that is not one
 of the device's WAN objects; no TR-069 connection found to place a new one.
 PUT/DELETE of the TR-069 connection (ServiceList contains `TR069` or Name
 contains `TR069`, case-insensitive) → 400.
@@ -133,7 +145,7 @@ old/new values without passwords (`password_changed: true` instead).
 ### Summary (services.SummarizeACS)
 
 `ACSWan` gains the fields the edit form needs, read from the stored tree:
-`enabled`, `mode` (`route` | `bridge` from ConnectionType), `service`,
+`enabled`, `mode` (`bridge` when ConnectionType ends in `_Bridged`, else `route`), `service`,
 `nat`, `priority`, `vlan_enabled`, `bind` (labels `LAN1`…, `SSID1`…),
 `addressing`, `mask`, `gateway`, `dns` ([]string), `mtu`, and `tr069`
 (true when ServiceList or Name contains TR069). `ACSSummary` gains

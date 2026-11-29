@@ -199,7 +199,7 @@ func wanFields(path, kind string, v map[string]string) ACSWan {
 		DNS: splitList(v["DNSServers"]), MTU: atois(v["MaxMTUSize"])[0],
 		Priority: atois(v["X_ZTE-COM_8021P"])[0], TR069: isTR069(v["X_ZTE-COM_ServiceList"], v["Name"]),
 	}
-	if strings.Contains(v["ConnectionType"], "Bridged") {
+	if strings.HasSuffix(v["ConnectionType"], "_Bridged") {
 		w.Mode = "bridge"
 	}
 	if kind == "ppp" {

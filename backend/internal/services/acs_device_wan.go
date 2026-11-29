@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -41,7 +42,7 @@ func (s *ACSDeviceService) AddWAN(ctx context.Context, id uuid.UUID, w ACSWanSpe
 	if ppp {
 		table = wcd + "WANPPPConnection."
 	}
-	params, err := s.wanParams(w, ppp, lan)
+	params, err := s.wanParams(w, ppp, lan, true)
 	if err != nil {
 		return nil, err
 	}
@@ -67,15 +68,20 @@ func (s *ACSDeviceService) UpdateWAN(ctx context.Context, id uuid.UUID, w ACSWan
 	if (cur.Kind == "ppp") != (w.Type == wanTypePPPoE) {
 		return nil, invalid("tipe koneksi tidak bisa diubah; hapus lalu tambah koneksi baru")
 	}
+	if cur.Mode != w.Mode {
+		return nil, invalid("mode tidak bisa diubah; hapus lalu tambah koneksi baru")
+	}
 	lan, err := w.fitDevice(sum)
 	if err != nil {
 		return nil, err
 	}
-	params, err := s.wanParams(w, cur.Kind == "ppp", lan)
+	params, err := s.wanParams(w, cur.Kind == "ppp", lan, false)
 	if err != nil {
 		return nil, err
 	}
-	changed := changedLeaves(params, storedLeaves(tree, cur.Path), cur.Path)
+	stored := storedLeaves(tree, cur.Path)
+	pairVLAN(stored, w.VLANID)
+	changed := changedLeaves(params, stored, cur.Path)
 	if len(changed) == 0 {
 		return nil, invalid("tidak ada yang diubah")
 	}
@@ -112,8 +118,8 @@ func editableWAN(sum ACSSummary, path string) (*ACSWan, error) {
 	return nil, fmt.Errorf("%w: koneksi WAN", ErrACSTargetMissing)
 }
 
-func (s *ACSDeviceService) wanParams(w ACSWanSpec, ppp bool, lan string) ([]acsSetParam, error) {
-	params := w.leaves(ppp, lan)
+func (s *ACSDeviceService) wanParams(w ACSWanSpec, ppp bool, lan string, add bool) ([]acsSetParam, error) {
+	params := w.leaves(ppp, lan, add)
 	if !ppp || w.Mode != wanModeRoute || w.Password == "" {
 		return params, nil
 	}
@@ -130,6 +136,15 @@ func storedLeaves(tree []models.ACSParameter, object string) map[string]string {
 		}
 	}
 	return out
+}
+
+// pairVLAN makes a tagged edit that changes the VLAN ID or turns tagging on
+// send both leaves: ZTE applies VLANID and VLANEnable as a pair.
+func pairVLAN(stored map[string]string, vlan int) {
+	if vlan > 0 && (stored[vlanIDLeaf] != strconv.Itoa(vlan) || !isTrue(stored[vlanEnableLeaf])) {
+		delete(stored, vlanIDLeaf)
+		delete(stored, vlanEnableLeaf)
+	}
 }
 
 // changedLeaves names each param in full and drops those equal to the stored

@@ -191,6 +191,14 @@ func TestSummarize_WANEditFields(t *testing.T) {
 	assert.Equal(t, 0, s.LanPorts)
 }
 
+func TestSummarize_ModeFromConnectionType(t *testing.T) {
+	for conn, want := range map[string]string{"IP_Bridged": "bridge", "PPPoE_Bridged": "bridge", "IP_Routed": "route", "": "route"} {
+		s := SummarizeACS(acsParams(igdWCD+"WANIPConnection.3.ConnectionType", conn))
+		require.Len(t, s.WAN, 1)
+		assert.Equal(t, want, s.WAN[0].Mode, conn)
+	}
+}
+
 // Some firmwares name the management WAN instead of listing TR069 as a service.
 func TestSummarize_TR069ByName(t *testing.T) {
 	s := SummarizeACS(acsParams(igdWCD+"WANPPPConnection.1.Name", "1_tr069_R_VID_1012"))

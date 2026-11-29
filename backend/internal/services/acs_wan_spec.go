@@ -52,6 +52,8 @@ const (
 	connTypeRouted    = "IP_Routed"
 	connTypeBridged   = "PPPoE_Bridged"
 	lanEthernetPrefix = "InternetGatewayDevice.LANDevice.1.LANEthernetInterfaceConfig."
+	vlanEnableLeaf    = "X_ZTE-COM_VLANEnable"
+	vlanIDLeaf        = "X_ZTE-COM_VLANID"
 )
 
 // wanServices is what a custom connection may carry. shortcut: the exact
@@ -83,6 +85,8 @@ func (w ACSWanSpec) validate(add bool) error {
 		return invalid("mode harus route atau bridge")
 	case w.Name == "" || len(w.Name) > maxPPPoEField || !printableASCII(w.Name, true):
 		return invalid("nama koneksi harus 1–64 karakter biasa")
+	case isTR069("", w.Name):
+		return invalid("nama koneksi tidak boleh memuat TR069; nama itu menandai koneksi ACS")
 	case w.VLANID < 0 || w.VLANID > maxVLANID:
 		return invalid("VLAN harus 0 (tanpa tag) atau 1–4094")
 	case w.Priority < 0 || w.Priority > maxPriority8021P:
@@ -126,11 +130,13 @@ func (w ACSWanSpec) validateAddressing() error {
 	return invalid("pengalamatan IPoE harus dhcp atau static")
 }
 
-// fitDevice checks the spec against what the device has: the TR-069 VLAN,
-// and the ports to bind. It returns the X_ZTE-COM_LanInterface value.
+// fitDevice checks the spec against what the device has: the TR-069 VLANs
+// (an F670 has two management WANs), and the ports to bind. It returns the
+// X_ZTE-COM_LanInterface value.
 func (w ACSWanSpec) fitDevice(sum ACSSummary) (string, error) {
-	if tr := tr069WAN(sum); tr != nil && w.VLANID > 0 && tr.VLAN == strconv.Itoa(w.VLANID) {
-		return "", invalid("VLAN " + tr.VLAN + " dipakai koneksi TR069; pakai VLAN lain")
+	vlan := strconv.Itoa(w.VLANID)
+	if w.VLANID > 0 && slices.ContainsFunc(sum.WAN, func(c ACSWan) bool { return c.TR069 && c.VLAN == vlan }) {
+		return "", invalid("VLAN " + vlan + " dipakai koneksi TR069; pakai VLAN lain")
 	}
 	paths := make([]string, 0, len(w.Bind))
 	for _, label := range w.Bind {
@@ -184,28 +190,27 @@ func wanUint(name string, v int) acsSetParam {
 }
 
 // leaves maps the spec to the object's leaves, named relative to it, without
-// the password: that one is encrypted by the caller.
-func (w ACSWanSpec) leaves(ppp bool, lanInterface string) []acsSetParam {
+// the password: that one is encrypted by the caller. DNSOverrideAllowed is
+// never written: TR-098 gives it the opposite meaning of "use these servers",
+// and ZTE's reading is unverified.
+func (w ACSWanSpec) leaves(ppp bool, lanInterface string, add bool) []acsSetParam {
 	routed := w.Mode == wanModeRoute
-	conn := connTypeRouted
-	if !routed {
-		conn = connTypeBridged
-	}
 	ps := []acsSetParam{
-		wanBool("Enable", w.Enabled), wanStr("Name", w.Name), wanStr("ConnectionType", conn),
-		wanBool("NATEnabled", w.NAT && routed), wanBool("X_ZTE-COM_VLANEnable", w.VLANID > 0),
-		wanUint("X_ZTE-COM_8021P", w.Priority), wanStr("X_ZTE-COM_ServiceList", w.Service),
-		wanStr("X_ZTE-COM_LanInterface", lanInterface), wanStr("X_ZTE-COM_IPMode", "IPv4"),
-		wanBool("DNSEnabled", true), wanBool("DNSOverrideAllowed", len(w.DNS) > 0),
+		wanBool("Enable", w.Enabled), wanStr("Name", w.Name), wanBool("NATEnabled", w.NAT && routed),
+		wanBool(vlanEnableLeaf, w.VLANID > 0), wanUint("X_ZTE-COM_8021P", w.Priority),
+		wanStr("X_ZTE-COM_ServiceList", w.Service), wanStr("X_ZTE-COM_LanInterface", lanInterface),
+	}
+	if add {
+		ps = append(ps, w.createLeaves(ppp)...)
 	}
 	if w.VLANID > 0 {
-		ps = append(ps, wanUint("X_ZTE-COM_VLANID", w.VLANID))
+		ps = append(ps, wanUint(vlanIDLeaf, w.VLANID))
 	}
 	if len(w.DNS) > 0 {
 		ps = append(ps, wanStr("DNSServers", strings.Join(w.DNS, ",")))
 	}
 	if ppp {
-		ps = append(ps, wanStr("ConnectionTrigger", "AlwaysOn"), wanUint("MaxMRUSize", w.mtu(defaultPPPoEMRU)))
+		ps = append(ps, wanUint("MaxMRUSize", w.mtu(defaultPPPoEMRU)))
 		if routed {
 			ps = append(ps, wanStr("Username", w.Username))
 		}
@@ -220,6 +225,20 @@ func (w ACSWanSpec) leaves(ppp bool, lanInterface string) []acsSetParam {
 	}
 	return append(ps, wanStr("AddressingType", "Static"), wanStr("ExternalIPAddress", w.IP),
 		wanStr("SubnetMask", w.Mask), wanStr("DefaultGateway", w.Gateway))
+}
+
+// createLeaves are set once, on add. The form does not show them, so an edit
+// leaves a connection made elsewhere (IP_Bridged, IPv4&IPv6, OnDemand) as it is.
+func (w ACSWanSpec) createLeaves(ppp bool) []acsSetParam {
+	conn := connTypeRouted
+	if w.Mode == wanModeBridge {
+		conn = connTypeBridged
+	}
+	ps := []acsSetParam{wanStr("ConnectionType", conn), wanStr("X_ZTE-COM_IPMode", "IPv4"), wanBool("DNSEnabled", true)}
+	if ppp {
+		ps = append(ps, wanStr("ConnectionTrigger", "AlwaysOn"))
+	}
+	return ps
 }
 
 func (w ACSWanSpec) mtu(fallback int) int {

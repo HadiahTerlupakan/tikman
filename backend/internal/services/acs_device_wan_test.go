@@ -94,7 +94,7 @@ func TestAddWAN_PPPoERoute(t *testing.T) {
 	delete(ps, "Password")
 	want := append(commonLeaves("IP_Routed", "1", "300", "1", "INTERNET",
 		"InternetGatewayDevice.LANDevice.1.LANEthernetInterfaceConfig.2,InternetGatewayDevice.LANDevice.1.WLANConfiguration.1"),
-		strLeaf("Name", "INTERNET2"), boolLeaf("DNSOverrideAllowed", "1"), strLeaf("DNSServers", "8.8.8.8"),
+		strLeaf("Name", "INTERNET2"), strLeaf("DNSServers", "8.8.8.8"),
 		strLeaf("ConnectionTrigger", "AlwaysOn"), uintLeaf("MaxMRUSize", "1492"), strLeaf("Username", "pelanggan-002"))
 	assert.Equal(t, byName(want...), ps)
 
@@ -119,7 +119,7 @@ func TestAddWAN_Bridge(t *testing.T) {
 	path, ps := wanTask(t, db, d.ID, models.ACSTaskAddObject)
 	assert.Equal(t, pppTable, path)
 	want := append(commonLeaves("PPPoE_Bridged", "0", "400", "0", "OTHER", "InternetGatewayDevice.LANDevice.1.LANEthernetInterfaceConfig.3"),
-		strLeaf("Name", "IPTV"), boolLeaf("DNSOverrideAllowed", "0"), strLeaf("ConnectionTrigger", "AlwaysOn"), uintLeaf("MaxMRUSize", "1492"))
+		strLeaf("Name", "IPTV"), strLeaf("ConnectionTrigger", "AlwaysOn"), uintLeaf("MaxMRUSize", "1492"))
 	assert.Equal(t, byName(want...), ps)
 }
 
@@ -134,7 +134,7 @@ func TestAddWAN_IPoEStatic(t *testing.T) {
 	path, ps := wanTask(t, db, d.ID, models.ACSTaskAddObject)
 	assert.Equal(t, ipTable, path)
 	want := append(commonLeaves("IP_Routed", "1", "500", "7", "INTERNET", ""),
-		strLeaf("Name", "STATIC"), boolLeaf("DNSOverrideAllowed", "1"), strLeaf("DNSServers", "1.1.1.1,8.8.4.4"), uintLeaf("MaxMTUSize", "1400"),
+		strLeaf("Name", "STATIC"), strLeaf("DNSServers", "1.1.1.1,8.8.4.4"), uintLeaf("MaxMTUSize", "1400"),
 		strLeaf("AddressingType", "Static"), strLeaf("ExternalIPAddress", "203.0.113.10"), strLeaf("SubnetMask", "255.255.255.248"),
 		strLeaf("DefaultGateway", "203.0.113.9"))
 	assert.Equal(t, byName(want...), ps)
@@ -151,7 +151,7 @@ func TestAddWAN_IPoEDHCPUntagged(t *testing.T) {
 	assert.Equal(t, ipTable, path)
 	want := byName(boolLeaf("Enable", "0"), strLeaf("Name", "DHCP"), strLeaf("ConnectionType", "IP_Routed"), boolLeaf("NATEnabled", "0"),
 		boolLeaf("X_ZTE-COM_VLANEnable", "0"), uintLeaf("X_ZTE-COM_8021P", "0"), strLeaf("X_ZTE-COM_ServiceList", "VoIP"),
-		strLeaf("X_ZTE-COM_LanInterface", ""), strLeaf("X_ZTE-COM_IPMode", "IPv4"), boolLeaf("DNSEnabled", "1"), boolLeaf("DNSOverrideAllowed", "0"),
+		strLeaf("X_ZTE-COM_LanInterface", ""), strLeaf("X_ZTE-COM_IPMode", "IPv4"), boolLeaf("DNSEnabled", "1"),
 		uintLeaf("MaxMTUSize", "1500"), strLeaf("AddressingType", "DHCP"))
 	assert.Equal(t, want, ps)
 }
@@ -171,7 +171,7 @@ func TestUpdateWAN_OnlyChangedLeaf(t *testing.T) {
 	require.NoError(t, err)
 
 	_, ps := wanTask(t, db, d.ID, models.ACSTaskSet)
-	assert.Equal(t, byName(uintLeaf(ppp2+"X_ZTE-COM_VLANID", "218")), ps)
+	assert.Equal(t, byName(uintLeaf(ppp2+"X_ZTE-COM_VLANID", "218"), boolLeaf(ppp2+"X_ZTE-COM_VLANEnable", "1")), ps)
 	logs := acsAudits(t, db)
 	require.Len(t, logs, 1)
 	assert.Equal(t, "acs_update_wan", logs[0].Action)
