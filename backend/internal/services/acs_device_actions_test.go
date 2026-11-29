@@ -95,16 +95,28 @@ func TestAct_SummonQueuesLightReadOfExistingSubtrees(t *testing.T) {
 	assert.Equal(t, "acs_summon", logs[0].Action)
 }
 
-func TestAct_SummonWithoutStoredTreeQueuesRefresh(t *testing.T) {
-	svc, db, _ := newACSTestService(t)
-	d := seedACSDevice(t, db, "TEST00000017", time.Minute, models.ACSStateActive)
+// Summon is open to viewers, and a full refresh is not: on a device with no
+// stored tree it reads only the uptime every data model has.
+func TestAct_SummonWithoutStoredTreeReadsUpTimeOnly(t *testing.T) {
+	for model, name := range map[string]string{
+		"":      "InternetGatewayDevice.DeviceInfo.UpTime",
+		"tr098": "InternetGatewayDevice.DeviceInfo.UpTime",
+		"tr181": "Device.DeviceInfo.UpTime",
+	} {
+		t.Run(model, func(t *testing.T) {
+			svc, db, _ := newACSTestService(t)
+			d := seedACSDevice(t, db, "TEST00000017", time.Minute, models.ACSStateActive)
+			require.NoError(t, db.Model(d).Update("data_model", model).Error)
 
-	res, err := svc.Act(context.Background(), d.ID, ACSActionSummon, uuid.New())
-	require.NoError(t, err)
-	require.NotNil(t, res.Task)
-	tasks := acsTasks(t, db, d.ID)
-	require.Len(t, tasks, 1)
-	assert.Equal(t, models.ACSTaskRefresh, tasks[0].Kind)
+			res, err := svc.Act(context.Background(), d.ID, ACSActionSummon, uuid.New())
+			require.NoError(t, err)
+			require.NotNil(t, res.Task)
+			tasks := acsTasks(t, db, d.ID)
+			require.Len(t, tasks, 1)
+			assert.Equal(t, models.ACSTaskGet, tasks[0].Kind)
+			assert.JSONEq(t, `{"names":["`+name+`"]}`, string(tasks[0].Payload))
+		})
+	}
 }
 
 func TestAct_DoubleSummonReturnsSameTask(t *testing.T) {

@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/google/uuid"
+	"github.com/tikman/olt-provisioning/internal/acs"
 	"github.com/tikman/olt-provisioning/internal/models"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -112,8 +113,8 @@ func (s *ACSDeviceService) audited(ctx context.Context, res *ACSActionResult, ac
 	return res
 }
 
-// taskFor turns summon's get into the names it reads, or into a full refresh
-// when the stored tree has none of them (never refreshed, or TR-181).
+// taskFor turns summon's get into the names it reads; with none of them
+// stored (never refreshed, or TR-181) it reads only the uptime.
 func taskFor(tx *gorm.DB, id uuid.UUID, kind models.ACSTaskKind) (models.ACSTaskKind, []byte, error) {
 	if kind != models.ACSTaskGet {
 		return kind, nil, nil
@@ -132,7 +133,13 @@ func taskFor(tx *gorm.DB, id uuid.UUID, kind models.ACSTaskKind) (models.ACSTask
 		}
 	}
 	if len(names) == 0 {
-		return models.ACSTaskRefresh, nil, nil
+		// Never a full refresh here: summon is open to viewers and refresh is
+		// not. UpTime exists in both data models, so this read cannot fault.
+		var model string
+		if err := tx.Model(&models.ACSDevice{}).Where("id = ?", id).Pluck("data_model", &model).Error; err != nil {
+			return "", nil, err
+		}
+		names = []string{acs.Root(model) + "DeviceInfo.UpTime"}
 	}
 	payload, err := json.Marshal(map[string][]string{"names": names})
 	return kind, payload, err
