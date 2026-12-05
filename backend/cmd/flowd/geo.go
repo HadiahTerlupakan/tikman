@@ -26,6 +26,15 @@ func (s *geoSource) lookup(ip netip.Addr) string {
 	return table.Lookup(ip)
 }
 
+// asn names ip's AS as IPinfo has it; until a dataset loads it is OtherASN.
+func (s *geoSource) asn(ip netip.Addr) uint32 {
+	table := s.table.Load()
+	if table == nil {
+		return netflow.OtherASN
+	}
+	return table.ASN(ip)
+}
+
 // nextRefresh retries on the mapping's interval while no table is loaded, as
 // asnSource does, rather than leaving a week of rows unlocated.
 func (s *geoSource) nextRefresh() time.Duration {

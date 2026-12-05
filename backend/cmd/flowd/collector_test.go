@@ -35,7 +35,8 @@ func testCollector(t *testing.T, upstreams map[uint32]uuid.UUID) *collector {
 	geo := &geoSource{logger: zap.NewNop()}
 	geoTable, err := netflow.ParseGeoTable(strings.NewReader(
 		"network,country,country_code,continent,continent_code,asn,as_name,as_domain\n" +
-			"198.51.100.0/24,Japan,JP,Asia,AS,,,\n"))
+			"198.51.100.0/24,Japan,JP,Asia,AS,AS64499,Other,other.example\n" +
+			"203.0.113.128/25,Japan,JP,Asia,AS,AS16509,Amazon,amazon.com\n"))
 	require.NoError(t, err)
 	geo.table.Store(geoTable)
 	anon := newAnonymitySource(t.TempDir(), http.DefaultClient, zap.NewNop())
@@ -68,6 +69,19 @@ func TestHandleCountsAKnownRoutersFlows(t *testing.T) {
 		Bytes: 150_000, Packets: 300}, rows[0])
 	assert.Equal(t, []uuid.UUID{testRouterID}, seen)
 	assert.Empty(t, folded)
+}
+
+// iptoasn marks some announced space, CloudFront's edge ranges among it, as
+// not routed; IPinfo still names its AS, so those flows are not filed as 0.
+func TestHandleFallsBackToIPinfoForAnAddressIptoasnLacks(t *testing.T) {
+	c := testCollector(t, map[uint32]uuid.UUID{10: testTransit})
+
+	c.handle(routerAddr, ipfixtest.Message(1, ipfixtest.TemplateSet(256, ipfixtest.FlowFields...),
+		ipfixtest.DataSet(256, ipfixtest.FlowRecord("203.0.113.200", "203.0.113.5", 10, 20, 1500, 3))))
+	rows, _, _ := c.closeMinute(minute0.Add(time.Minute))
+
+	require.Len(t, rows, 1)
+	assert.EqualValues(t, 16509, rows[0].ASN)
 }
 
 // A dual-stack socket reports an IPv4 sender as ::ffff:a.b.c.d.

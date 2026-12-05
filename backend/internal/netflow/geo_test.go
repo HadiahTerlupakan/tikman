@@ -36,11 +36,22 @@ func TestGeoLookupPlacesAnAddressInItsNetwork(t *testing.T) {
 	assert.Empty(t, table.Lookup(netip.MustParseAddr("2001:db8::1")), "IPv6 is not loaded")
 }
 
+func TestGeoASNNamesTheNetworksAS(t *testing.T) {
+	table, err := ParseGeoTable(strings.NewReader(geoFixture))
+	require.NoError(t, err)
+
+	assert.EqualValues(t, 64497, table.ASN(netip.MustParseAddr("198.51.100.42")))
+	assert.Zero(t, table.ASN(netip.MustParseAddr("192.0.2.1")), "a network with no AS")
+	assert.Zero(t, table.ASN(netip.MustParseAddr("198.51.101.0")), "between networks")
+	assert.Zero(t, table.ASN(netip.MustParseAddr("2001:db8::1")), "IPv6 is not loaded")
+}
+
 func TestParseGeoTableRejectsABadFile(t *testing.T) {
 	for name, body := range map[string]string{
 		"no header":      "",
 		"bad network":    geoHeader + "198.51.100.0/33,Japan,JP,Asia,AS,,,\n",
 		"bad country":    geoHeader + "198.51.100.0/24,Japan,Japan,Asia,AS,,,\n",
+		"bad AS":         geoHeader + "198.51.100.0/24,Japan,JP,Asia,AS,64497,,\n",
 		"missing column": geoHeader + "198.51.100.0/24,Japan,JP\n",
 		"overlap":        geoHeader + "198.51.100.0/24,Japan,JP,Asia,AS,,,\n198.51.100.128/25,Germany,DE,Europe,EU,,,\n",
 		"no IPv4":        geoHeader + "2001:db8::/32,United States,US,North America,NA,,,\n",

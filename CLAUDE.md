@@ -73,7 +73,8 @@ go test -v -run TestFunctionName ./internal/services/
   destinations (per POP, upstream and destination AS). Its own container on
   UDP 2055, not in `api`'s namespace; built from `Dockerfile.worker`; keeps the
   iptoasn dataset (AS names) and IPinfo's Lite dataset (where each top
-  destination IP is located) in the `asn_data` volume. IPinfo needs
+  destination IP is located, and the AS of addresses iptoasn files as not
+  routed, such as CloudFront's edge ranges) in the `asn_data` volume. IPinfo needs
   `IPINFO_TOKEN` in the env file; without it flowd runs and the flags fall back
   to the AS's registered country. IPinfo Lite is CC BY-SA 4.0, so the top-IP
   table must keep its "Data IP oleh IPinfo" credit. It also fetches PeeringDB's

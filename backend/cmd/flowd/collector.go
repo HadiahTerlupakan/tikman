@@ -82,9 +82,19 @@ func (c *collector) handle(src netip.Addr, packet []byte) {
 			continue
 		}
 		if placed, ok := router.Classify(flow); ok {
-			c.agg.Add(router.RouterID, placed, c.asns.lookup(placed.Remote))
+			c.agg.Add(router.RouterID, placed, c.asnOf(placed.Remote))
 		}
 	}
+}
+
+// asnOf prefers iptoasn and falls back to IPinfo, because iptoasn files some
+// announced space as not routed: CloudFront's edge ranges came to about 400
+// Mbit/s of a border's peak stored as AS 0.
+func (c *collector) asnOf(ip netip.Addr) uint32 {
+	if asn := c.asns.lookup(ip); asn != netflow.OtherASN {
+		return asn
+	}
+	return c.geo.asn(ip)
 }
 
 // handleSafely is handle for the read loop. The decoder bounds-checks every
