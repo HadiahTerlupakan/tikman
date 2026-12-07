@@ -13,6 +13,7 @@ import { CsCallRepository } from "@/infrastructure/repositories/CsCallRepository
 import {
   startCallAudio,
   startRingtone,
+  unlockRingtone,
   type CallAudio,
 } from "@/infrastructure/call/callAudio";
 
@@ -75,6 +76,8 @@ export function CallDock() {
     }, 60_000);
     return () => clearTimeout(timer);
   }, [dialing, dialledId, dialledAccount, clear, message]);
+
+  useEffect(unlockRingtone, []);
 
   useEffect(() => {
     if (!ringing) return;
