@@ -12,10 +12,9 @@ import { useCallStore } from "@/application/stores/callStore";
 import { CsCallRepository } from "@/infrastructure/repositories/CsCallRepository";
 import {
   startCallAudio,
-  startRingtone,
-  unlockRingtone,
   type CallAudio,
 } from "@/infrastructure/call/callAudio";
+import { startRingtone, unlockRingtone } from "@/infrastructure/call/ringtone";
 
 const calls = new CsCallRepository();
 
