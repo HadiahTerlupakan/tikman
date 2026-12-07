@@ -2,20 +2,22 @@ FROM golang:1.26-alpine AS builder
 
 WORKDIR /app
 
-RUN apk add --no-cache git
+# cgo and libopus: the voice calls (internal/wa/calls) encode and decode Opus
+# through libopus. Only this image needs them; the api imports none of it.
+RUN apk add --no-cache git build-base opus-dev pkgconf
 
 COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
 
-RUN CGO_ENABLED=0 GOOS=linux go build -a -installsuffix cgo -o wa ./cmd/wa
+RUN CGO_ENABLED=1 GOOS=linux go build -o wa ./cmd/wa
 
 FROM alpine:latest
 
 # No NET_ADMIN and no iproute2: unlike the worker, this process talks to
 # WhatsApp over the ordinary internet and never enters the tunnel.
-RUN apk --no-cache add ca-certificates
+RUN apk --no-cache add ca-certificates opus
 
 WORKDIR /root/
 

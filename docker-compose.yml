@@ -116,6 +116,7 @@ services:
       - LOG_LEVEL=info
       - WA_MEDIA_DIR=/data/cs-media
       - WA_SEND_INTERVAL_MS=${WA_SEND_INTERVAL_MS:-1200}
+      - WA_CALL_ACCOUNTS=${WA_CALL_ACCOUNTS:-}
       - WA_MEDIA_RETENTION_DAYS=${WA_MEDIA_RETENTION_DAYS:-90}
     volumes:
       - cs_media:/data/cs-media

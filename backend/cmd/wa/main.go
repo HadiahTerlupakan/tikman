@@ -128,6 +128,7 @@ func main() {
 	go every(ctx, accountRescan, func() { live.sync(ctx) })
 
 	go controlLoop(ctx, redisClient, live, logger)
+	go callLoop(ctx, redisClient, live, logger)
 	go drainOnAnnouncement(ctx, redisClient, live, logger)
 	go presenceLoop(ctx, redisClient, live, conversations, groups, logger)
 	go func() {

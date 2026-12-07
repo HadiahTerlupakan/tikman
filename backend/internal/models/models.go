@@ -29,6 +29,7 @@ func AutoMigrate(db *gorm.DB) error {
 		&WABroadcastPost{},
 		&PushSubscription{},
 		&CSWait{},
+		&CSCall{},
 		&WAGroup{},
 		&WAGroupParticipant{},
 		&WAGroupMessage{},

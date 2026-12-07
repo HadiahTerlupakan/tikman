@@ -16,9 +16,12 @@ import {
   isGroupEvent,
   type GroupStreamEvent,
 } from "./waGroupKeys";
+import { useCallStore, type CallEvent } from "../stores/callStore";
+import { CS_CALLS_KEY } from "./useCsCalls";
 
 type CsEvent = GroupStreamEvent &
-  GroupTypingEvent & {
+  GroupTypingEvent &
+  CallEvent & {
     conversation_id?: string;
     wa_account_id?: string;
     account_status?: WaAccountStatus;
@@ -107,6 +110,14 @@ export function useCsStream(enabled = true): CsStreamState {
         // stored, and a customer holding down a key would otherwise reload the
         // inbox and the whole thread every few seconds.
         applyTyping(setTypingUntil, payload);
+        return;
+      }
+
+      if (payload.type === "call") {
+        // A call changes the call history and nothing else, so it must not
+        // reload the inbox on every ring.
+        useCallStore.getState().apply(payload);
+        queryClient.invalidateQueries({ queryKey: CS_CALLS_KEY });
         return;
       }
 

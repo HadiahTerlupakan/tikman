@@ -147,6 +147,10 @@ export const API_ENDPOINTS = {
 
   // CS inbox
   CS_STREAM: "/api/v1/cs/stream",
+  CS_CALLS: "/api/v1/cs/calls",
+  CS_CALL_ACTION: (id: string, action: "answer" | "reject" | "hangup") =>
+    `/api/v1/cs/calls/${pathSegment(id)}/${action}`,
+  CS_CALL_AUDIO: (id: string) => `/api/v1/cs/calls/${pathSegment(id)}/audio`,
   CS_LINK_PREVIEW: "/api/v1/cs/link-preview",
   CS_CONVERSATIONS: "/api/v1/cs/conversations",
   CS_MESSAGES: (id: string) => `/api/v1/cs/conversations/${id}/messages`,

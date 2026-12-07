@@ -189,6 +189,12 @@ func (c *Client) Connect(ctx context.Context) {
 	}
 }
 
+// WhatsApp answers the underlying connection, for the voice calls, which have
+// to hook it before Connect.
+func (c *Client) WhatsApp() *whatsmeow.Client {
+	return c.wa
+}
+
 // Disconnect closes the session without giving up the pairing.
 func (c *Client) Disconnect() {
 	c.wa.Disconnect()

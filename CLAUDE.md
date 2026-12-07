@@ -102,6 +102,22 @@ go test -v -run TestFunctionName ./internal/services/
   `acs:wake`, so the api never speaks CWMP itself. A `set` task's secret
   values are encrypted in its payload and decrypted only by acsd.
 
+- `cmd/wa/main.go` — holds every CS WhatsApp session. Voice calls
+  (`internal/wa/calls`, on the unofficial `whatsmeow-voip`) ring the CS
+  browsers only for the numbers whose labels are listed in `WA_CALL_ACCOUNTS`
+  (empty: off, calls stay on the phone; a call nobody answers in 45 s is
+  declined). Every call, in and out, is a `cs_calls` row the wa process writes
+  as it moves (the CS Inbox "Panggilan" tab, `GET /api/v1/cs/calls`); a CS
+  dials out with `POST /api/v1/cs/calls`, which picks the call id and claims
+  it before the wa process rings the customer. The first CS to answer claims
+  it in Redis (`cs:call:<id>:owner`);
+  audio is 60 ms s16le 16 kHz frames over a WebSocket
+  (`/api/v1/cs/calls/:id/audio`, its own nginx block for the upgrade) and Redis
+  pub/sub between api and wa. That package needs cgo and libopus, so only
+  `Dockerfile.wa` builds with cgo and the api must never import it; the
+  shared wire contract lives in `internal/wa/call_contract.go`. The browser
+  side needs Chrome or Edge (16 kHz AudioContext; Firefox refuses it).
+
 **CI workflow:** `.github/workflows/ci.yml`
 - Backend: tests, race detector, coverage, `go vet`, `gofmt`, `go mod verify`, and API/worker builds
 - Frontend: Vitest, ESLint, Prettier check, and production build

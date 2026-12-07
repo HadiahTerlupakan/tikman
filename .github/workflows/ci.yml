@@ -80,6 +80,11 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
+      - name: Install libopus
+        # internal/wa/calls builds against libopus through cgo; vet, test,
+        # govulncheck and the wa build all compile it.
+        run: sudo apt-get update && sudo apt-get install -y libopus-dev pkg-config
+
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
@@ -115,6 +120,11 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+
+      - name: Install libopus
+        # internal/wa/calls builds against libopus through cgo; vet, test,
+        # govulncheck and the wa build all compile it.
+        run: sudo apt-get update && sudo apt-get install -y libopus-dev pkg-config
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -160,6 +170,11 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+
+      - name: Install libopus
+        # internal/wa/calls builds against libopus through cgo; vet, test,
+        # govulncheck and the wa build all compile it.
+        run: sudo apt-get update && sudo apt-get install -y libopus-dev pkg-config
 
       - name: Set up Go
         uses: actions/setup-go@v7

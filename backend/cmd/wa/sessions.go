@@ -11,6 +11,7 @@ import (
 	"github.com/tikman/olt-provisioning/internal/models"
 	"github.com/tikman/olt-provisioning/internal/services"
 	"github.com/tikman/olt-provisioning/internal/wa"
+	"github.com/tikman/olt-provisioning/internal/wa/calls"
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -40,7 +41,10 @@ type session struct {
 	broadcastDrainer *wa.BroadcastDrainer
 	groupDrainer     *wa.GroupDrainer
 	groupActions     *wa.GroupActionRunner
-	stop             context.CancelFunc
+	// calls is nil when the number's call hook could not be set up; chat
+	// carries on without it.
+	calls *calls.Desk
+	stop  context.CancelFunc
 }
 
 // sessions holds one live connection per CS number.
@@ -153,6 +157,20 @@ func (s *sessions) ensure(ctx context.Context, account models.WAAccount) {
 		return
 	}
 
+	var desk *calls.Desk
+	if callsEnabled(s.deps.cfg.WACallAccounts, account.Label) {
+		// Before Connect: the call hook refuses a connected client.
+		desk, err = calls.New(sessionCtx, client.WhatsApp(), account.ID, calls.Deps{
+			Redis: s.deps.redis, Publisher: publisher, Conversations: s.deps.conversations,
+			History: services.NewCSCallService(s.deps.db),
+			Logger:  s.deps.logger.With(zap.String("wa_account", account.Label)),
+		})
+		if err != nil {
+			s.deps.logger.Error("Voice calls are off for this WhatsApp number",
+				zap.String("wa_account", account.Label), zap.Error(err))
+		}
+	}
+
 	client.Connect(sessionCtx)
 	drainer := wa.NewDrainer(account.ID, s.deps.messages, s.deps.conversations, client,
 		publisher, s.deps.cfg.WAMediaDir,
@@ -169,7 +187,8 @@ func (s *sessions) ensure(ctx context.Context, account models.WAAccount) {
 		groupDrainer: groupDrainer,
 		groupActions: wa.NewGroupActionRunner(account.ID, s.deps.groupActions, s.deps.groups,
 			s.deps.groupMessages, client, publisher, s.deps.cfg.WAMediaDir),
-		stop: stop,
+		calls: desk,
+		stop:  stop,
 	}
 	s.running[account.ID] = live
 	s.deps.logger.Info("Started a WhatsApp session",
@@ -260,6 +279,16 @@ func (s *sessions) client(accountID uuid.UUID) *wa.Client {
 	defer s.mu.Unlock()
 	if live, ok := s.running[accountID]; ok {
 		return live.client
+	}
+	return nil
+}
+
+// desk answers the call desk for one account, nil when it has none.
+func (s *sessions) desk(accountID uuid.UUID) *calls.Desk {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if live, ok := s.running[accountID]; ok {
+		return live.calls
 	}
 	return nil
 }

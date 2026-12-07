@@ -235,6 +235,12 @@ func (h *handlers) registerCSRoutes(api *gin.RouterGroup, authenticated gin.Hand
 		// natural owner to gate it, so it is the admin's alone.
 		cs.DELETE("/messages", middleware.RequireRole(models.UserRoleAdmin), h.csHandler.ClearInbox)
 		cs.GET("/stream", h.csHandler.Stream)
+		cs.GET("/calls", h.csHandler.ListCalls)
+		cs.POST("/calls", h.csHandler.DialCall)
+		cs.POST("/calls/:id/answer", h.csHandler.AnswerCall)
+		cs.POST("/calls/:id/reject", h.csHandler.RejectCall)
+		cs.POST("/calls/:id/hangup", h.csHandler.HangupCall)
+		cs.GET("/calls/:id/audio", h.csHandler.CallAudio)
 		cs.GET("/link-preview", h.csHandler.LinkPreview)
 		cs.GET("/performance/summary", h.csPerformanceHandler.Summary)
 		cs.GET("/performance/waits", h.csPerformanceHandler.Waits)

@@ -117,3 +117,30 @@ body {
     max-width: 220px;
   }
 }
+
+/* The navbar phone while a customer's call rings (CallBell). */
+@keyframes call-bell-ring {
+  0%,
+  100% {
+    transform: rotate(0);
+  }
+  10%,
+  30% {
+    transform: rotate(-14deg);
+  }
+  20%,
+  40% {
+    transform: rotate(14deg);
+  }
+  50% {
+    transform: rotate(0);
+  }
+}
+.call-bell-ringing {
+  animation: call-bell-ring 1.2s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .call-bell-ringing {
+    animation: none;
+  }
+}

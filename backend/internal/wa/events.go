@@ -88,6 +88,12 @@ type Event struct {
 	// Typing says whether the customer is writing, on a typing event. It is
 	// absent when they have stopped, which reads as false.
 	Typing bool `json:"typing,omitempty"`
+	// CallID, CallState, Phone and Agent describe a voice call, on a call
+	// event. SenderName carries the caller's WhatsApp name.
+	CallID    string `json:"call_id,omitempty"`
+	CallState string `json:"call_state,omitempty"`
+	Phone     string `json:"phone,omitempty"`
+	Agent     string `json:"agent,omitempty"`
 }
 
 // Event types.
@@ -115,6 +121,9 @@ const (
 	EventGroupAction = "group_action"
 	// EventGroupTyping says a member started or stopped writing in a group.
 	EventGroupTyping = "group_typing"
+	// EventCall says a voice call rang, was answered, or ended (see the Call*
+	// states).
+	EventCall = "call"
 )
 
 // announcer is what the handlers in this package need of a Publisher: a way to

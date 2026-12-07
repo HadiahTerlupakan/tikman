@@ -3,6 +3,7 @@ import { act, renderHook } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 import { useCsStream } from "../hooks/useCsStream";
+import { useCallStore } from "../stores/callStore";
 
 class FakeEventSource {
   static instances: FakeEventSource[] = [];
@@ -132,6 +133,30 @@ describe("useCsStream", () => {
     );
 
     expect(invalidate).not.toHaveBeenCalled();
+  });
+
+  it("rings the call dock for a call event and refetches only the call history", () => {
+    useCallStore.setState({ call: null, ended: null });
+    const client = new QueryClient();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    renderHook(() => useCsStream(), { wrapper: wrapper(client) });
+
+    act(() =>
+      FakeEventSource.instances[0].emit(
+        "cs",
+        JSON.stringify({
+          type: "call",
+          call_id: "A1",
+          call_state: "ringing",
+          wa_account_id: "acc-1",
+          conversation_id: "abc",
+        }),
+      ),
+    );
+
+    expect(useCallStore.getState().call?.callId).toBe("A1");
+    expect(invalidate).toHaveBeenCalledTimes(1);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["cs", "calls"] });
   });
 
   // An announcement belongs to no conversation, and the type is matched on a

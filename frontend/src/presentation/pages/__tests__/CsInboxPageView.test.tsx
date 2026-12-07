@@ -194,11 +194,9 @@ function renderAt(url: string) {
  * the control renders its inputs without an explicit radio role — verified
  * against the rendered DOM rather than assumed. */
 function selectedView(): string | undefined {
-  return (
-    document
-      .querySelector(".ant-segmented-item-selected")
-      ?.textContent?.trim() ?? undefined
-  );
+  // The last Segmented on the page: the first is the Chat/Panggilan tab.
+  const selected = document.querySelectorAll(".ant-segmented-item-selected");
+  return selected[selected.length - 1]?.textContent?.trim() ?? undefined;
 }
 
 describe("CsInboxPage view", () => {

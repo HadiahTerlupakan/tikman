@@ -18,6 +18,7 @@ export * from "./CsConversation";
 export * from "./CsMessage";
 export * from "./CsPerformance";
 export * from "./WaAccount";
+export * from "./CsCallRecord";
 export * from "./WaChannel";
 export * from "./Mapping";
 export * from "./MikrotikRouter";

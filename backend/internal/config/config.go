@@ -34,6 +34,11 @@ type Config struct {
 	WADrainIntervalSeconds int
 	// WAMediaRetentionDays is how long an attachment is kept on disk.
 	WAMediaRetentionDays int
+	// WACallAccounts is a comma-separated list of the WhatsApp account labels
+	// whose voice calls ring the CS browsers. Empty leaves every number's calls
+	// to its phone: the call hook declines what nobody answers, so it must be
+	// turned on per number, a spare number first.
+	WACallAccounts string
 	// FirebaseServiceAccountJSONB64 is the base64-encoded Firebase service
 	// account key behind pushes and custom tokens. Empty means Firebase is not
 	// configured yet — cmd/api must still start normally (see
@@ -102,6 +107,7 @@ func Load() (*Config, error) {
 		WASendIntervalMS:       viper.GetInt("WA_SEND_INTERVAL_MS"),
 		WADrainIntervalSeconds: viper.GetInt("WA_DRAIN_INTERVAL_SECONDS"),
 		WAMediaRetentionDays:   viper.GetInt("WA_MEDIA_RETENTION_DAYS"),
+		WACallAccounts:         viper.GetString("WA_CALL_ACCOUNTS"),
 
 		FirebaseServiceAccountJSONB64: viper.GetString("FIREBASE_SERVICE_ACCOUNT_JSON_B64"),
 

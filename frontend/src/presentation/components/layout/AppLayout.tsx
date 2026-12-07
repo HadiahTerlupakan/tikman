@@ -18,6 +18,7 @@ import {
 import type { GroupTypingStatus } from "@/application/hooks/groupTyping";
 import { UserRole } from "@/domain/entities";
 import { NotificationBell } from "@/presentation/components/cs/NotificationBell";
+import { CallBell } from "@/presentation/components/cs/CallBell";
 import {
   listenForForegroundMessages,
   registerForPush,
@@ -27,6 +28,7 @@ import {
 import { PushRepository } from "@/infrastructure/repositories";
 import { playNotificationChime } from "@/infrastructure/notificationSound";
 import { PushPermissionPrompt } from "@/presentation/components/cs/PushPermissionPrompt";
+import { CallDock } from "@/presentation/components/cs/CallDock";
 import { AppFooter } from "./AppFooter";
 import { buildNavigationRoutes } from "./navigationRoutes";
 import { FOOTER_HEIGHT, HEADER_HEIGHT, layoutPadding } from "./layoutPadding";
@@ -258,6 +260,12 @@ export function AppLayout() {
                       click, and that click opened the user menu. It now goes
                       where the number points — the threads waiting on a reply. */}
                   {canUseCs && (
+                    <CallBell
+                      onOpen={(id) => navigate(`/cs?conversation=${id}`)}
+                      onSeeAll={() => navigate("/cs?tab=panggilan")}
+                    />
+                  )}
+                  {canUseCs && (
                     <NotificationBell
                       conversations={awaitingQuery.data ?? []}
                       onOpen={(id) =>
@@ -306,6 +314,7 @@ export function AppLayout() {
               background: "transparent",
             }}
           >
+            {canUseCs && <CallDock />}
             {canUseCs && (
               <PushPermissionPrompt
                 permission={push.permission}
