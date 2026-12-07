@@ -156,7 +156,6 @@ func newCSStack(cfg *config.Config, db *gorm.DB, logger *zap.Logger, auditServic
 		logger, cfg.WAMediaDir,
 	)
 	csHandler.calls = services.NewCSCallService(db)
-	csHandler.callAccounts = cfg.WACallAccounts
 
 	groupHandler := NewCSGroupHandler(csHandler, services.NewWAGroupService(db),
 		services.NewWAGroupMessageService(db), services.NewWAGroupActionService(db), services.NewWAAvatarService(db), logger)

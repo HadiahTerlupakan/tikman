@@ -3,24 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"strings"
 
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 	"github.com/tikman/olt-provisioning/internal/wa"
 	"go.uber.org/zap"
 )
-
-// callsEnabled answers whether the number labelled label is listed in
-// WA_CALL_ACCOUNTS.
-func callsEnabled(list, label string) bool {
-	for _, name := range strings.Split(list, ",") {
-		if name = strings.TrimSpace(name); name != "" && strings.EqualFold(name, label) {
-			return true
-		}
-	}
-	return false
-}
 
 // callLoop applies CS answers, declines and hang-ups to the number whose call
 // they name.

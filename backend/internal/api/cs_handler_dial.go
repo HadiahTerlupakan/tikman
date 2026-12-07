@@ -77,19 +77,12 @@ func (h *CSHandler) DialCall(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{"call_id": callID, "phone": phone})
 }
 
-// ListCalls answers the call history, newest first, narrowed by ?search=,
-// with the labels of the numbers that can take calls.
+// ListCalls answers the call history, newest first, narrowed by ?search=.
 func (h *CSHandler) ListCalls(c *gin.Context) {
 	calls, err := h.calls.List(c.Query("search"), 0)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: err.Error(), Code: "CALL_FAILED"})
 		return
 	}
-	labels := []string{}
-	for _, label := range strings.Split(h.callAccounts, ",") {
-		if label = strings.TrimSpace(label); label != "" {
-			labels = append(labels, label)
-		}
-	}
-	c.JSON(http.StatusOK, gin.H{"calls": calls, "call_accounts": labels})
+	c.JSON(http.StatusOK, gin.H{"calls": calls})
 }

@@ -11,9 +11,7 @@ const ring = (id: string, account = "acc-1") =>
   });
 
 describe("callStore", () => {
-  beforeEach(() =>
-    useCallStore.setState({ call: null, ended: null, missed: [] }),
-  );
+  beforeEach(() => useCallStore.setState({ call: null, ended: null }));
 
   it("rings with who is calling", () => {
     ring("A1");
@@ -63,26 +61,6 @@ describe("callStore", () => {
     expect(useCallStore.getState().call?.mine).toBe(false);
   });
 
-  it("keeps a missed call with who called, newest first, until dismissed", () => {
-    ring("A1");
-    useCallStore.getState().apply({ call_id: "A1", call_state: "missed" });
-    ring("B2");
-    useCallStore.getState().apply({ call_id: "B2", call_state: "missed" });
-
-    const { missed } = useCallStore.getState();
-    expect(missed.map((m) => m.callId)).toEqual(["B2", "A1"]);
-    expect(missed[0]).toMatchObject({ phone: "628111", name: "Budi" });
-
-    useCallStore.getState().dismissMissed("A1");
-    expect(useCallStore.getState().missed.map((m) => m.callId)).toEqual(["B2"]);
-  });
-
-  it("does not count a declined or answered call as missed", () => {
-    ring("A1");
-    useCallStore.getState().apply({ call_id: "A1", call_state: "ended" });
-    expect(useCallStore.getState().missed).toEqual([]);
-  });
-
   it("holds a dialled call as this browser's from the start, never as missed", () => {
     useCallStore
       .getState()
@@ -98,6 +76,9 @@ describe("callStore", () => {
 
     useCallStore.getState().apply({ call_id: "OUT1", call_state: "missed" });
     expect(useCallStore.getState().call).toBeNull();
-    expect(useCallStore.getState().missed).toEqual([]);
+    expect(useCallStore.getState().ended).toEqual({
+      callId: "OUT1",
+      missed: false,
+    });
   });
 });

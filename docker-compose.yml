@@ -72,8 +72,6 @@ services:
       - FIREBASE_SERVICE_ACCOUNT_JSON_B64=${FIREBASE_SERVICE_ACCOUNT_JSON_B64:-}
       - LOG_LEVEL=info
       - API_PORT=8080
-      # The same list wa reads: the Panggilan tab dials only from these numbers.
-      - WA_CALL_ACCOUNTS=${WA_CALL_ACCOUNTS:-}
     volumes:
       # Both processes write here: wa stores what customers send, api stores
       # what a CS uploads (CSHandler.storeUpload) before serving either back.
@@ -118,7 +116,6 @@ services:
       - LOG_LEVEL=info
       - WA_MEDIA_DIR=/data/cs-media
       - WA_SEND_INTERVAL_MS=${WA_SEND_INTERVAL_MS:-1200}
-      - WA_CALL_ACCOUNTS=${WA_CALL_ACCOUNTS:-}
       - WA_MEDIA_RETENTION_DAYS=${WA_MEDIA_RETENTION_DAYS:-90}
     volumes:
       - cs_media:/data/cs-media

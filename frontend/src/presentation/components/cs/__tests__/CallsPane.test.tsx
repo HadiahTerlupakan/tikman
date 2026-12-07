@@ -52,23 +52,25 @@ function renderPane(accounts: WaAccount[]) {
 describe("CallsPane", () => {
   beforeEach(() => {
     dial.mockReset();
-    useCallStore.setState({ call: null, ended: null, missed: [] });
+    useCallStore.setState({ call: null, ended: null });
   });
 
   it("lists the history with the missed call in red wording", () => {
-    history.mockReturnValue({ data: { calls: [missed], callAccounts: [] } });
-    renderPane([account("acc-1", "CS")]);
+    history.mockReturnValue({ data: { calls: [missed] } });
+    renderPane([{ ...account("acc-1", "CS"), status: "disconnected" }]);
 
     expect(screen.getByText("Budi")).toBeInTheDocument();
     expect(screen.getByText("Tak terjawab")).toBeInTheDocument();
-    // No number takes calls, so nothing offers to call.
-    expect(screen.getByText("Telepon belum aktif")).toBeInTheDocument();
+    // No number is connected, so nothing offers to call.
+    expect(
+      screen.getByText("Belum ada nomor WhatsApp yang tersambung"),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Telepon Budi" })).toBeNull();
   });
 
   it("calls back from the number the customer called, then hands the call to the dock", async () => {
     history.mockReturnValue({
-      data: { calls: [missed], callAccounts: ["cadangan", "cs2"] },
+      data: { calls: [missed] },
     });
     dial.mockResolvedValue({ callId: "OUT1", phone: "628111" });
     renderPane([account("acc-1", "Cadangan"), account("acc-2", "CS2")]);
@@ -88,7 +90,7 @@ describe("CallsPane", () => {
   });
 
   it("dials a typed number from the first number that can call", async () => {
-    history.mockReturnValue({ data: { calls: [], callAccounts: ["CS"] } });
+    history.mockReturnValue({ data: { calls: [] } });
     dial.mockResolvedValue({ callId: "OUT2", phone: "6281234567890" });
     renderPane([account("acc-1", "CS")]);
 

@@ -26,8 +26,7 @@ export interface CsCallRecord {
   endedAt?: string;
 }
 
-/** The call history, and the labels of the numbers that can take calls. */
+/** The call history, newest first. */
 export interface CsCallHistory {
   calls: CsCallRecord[];
-  callAccounts: string[];
 }

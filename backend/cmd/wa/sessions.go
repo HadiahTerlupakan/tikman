@@ -157,18 +157,16 @@ func (s *sessions) ensure(ctx context.Context, account models.WAAccount) {
 		return
 	}
 
-	var desk *calls.Desk
-	if callsEnabled(s.deps.cfg.WACallAccounts, account.Label) {
-		// Before Connect: the call hook refuses a connected client.
-		desk, err = calls.New(sessionCtx, client.WhatsApp(), account.ID, calls.Deps{
-			Redis: s.deps.redis, Publisher: publisher, Conversations: s.deps.conversations,
-			History: services.NewCSCallService(s.deps.db),
-			Logger:  s.deps.logger.With(zap.String("wa_account", account.Label)),
-		})
-		if err != nil {
-			s.deps.logger.Error("Voice calls are off for this WhatsApp number",
-				zap.String("wa_account", account.Label), zap.Error(err))
-		}
+	// Every number takes its calls in TikMan, a newly paired one included.
+	// Before Connect: the call hook refuses a connected client.
+	desk, err := calls.New(sessionCtx, client.WhatsApp(), account.ID, calls.Deps{
+		Redis: s.deps.redis, Publisher: publisher, Conversations: s.deps.conversations,
+		History: services.NewCSCallService(s.deps.db),
+		Logger:  s.deps.logger.With(zap.String("wa_account", account.Label)),
+	})
+	if err != nil {
+		s.deps.logger.Error("Voice calls are off for this WhatsApp number",
+			zap.String("wa_account", account.Label), zap.Error(err))
 	}
 
 	client.Connect(sessionCtx)

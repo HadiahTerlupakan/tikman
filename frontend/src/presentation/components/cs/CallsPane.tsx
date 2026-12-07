@@ -51,15 +51,11 @@ export function CallsPane({ accounts }: CallsPaneProps) {
     return () => clearTimeout(timer);
   }, [typed]);
 
-  // Only the numbers whose calls TikMan handles (WA_CALL_ACCOUNTS) can dial.
-  const callable = useMemo(() => {
-    const labels = (history.data?.callAccounts ?? []).map((l) =>
-      l.toLowerCase(),
-    );
-    return accounts.filter(
-      (a) => a.status === "connected" && labels.includes(a.label.toLowerCase()),
-    );
-  }, [accounts, history.data]);
+  // Every paired number takes calls; only a connected one can place one.
+  const callable = useMemo(
+    () => accounts.filter((a) => a.status === "connected"),
+    [accounts],
+  );
   const fromId =
     from && callable.some((a) => a.id === from) ? from : callable[0]?.id;
 
@@ -154,8 +150,7 @@ export function CallsPane({ accounts }: CallsPaneProps) {
           <Alert
             type="info"
             showIcon
-            message="Telepon belum aktif"
-            description="Belum ada nomor WhatsApp yang tersambung dengan telepon aktif (WA_CALL_ACCOUNTS)."
+            message="Belum ada nomor WhatsApp yang tersambung"
           />
         )}
 

@@ -229,5 +229,4 @@ func TestListCallsNewestFirst(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.Contains(t, w.Body.String(), `"call_id":"A1"`)
 	assert.Contains(t, w.Body.String(), `"status":"missed"`)
-	assert.Contains(t, w.Body.String(), `"call_accounts":[]`)
 }

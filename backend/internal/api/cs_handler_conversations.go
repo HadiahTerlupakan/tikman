@@ -31,14 +31,11 @@ type CSHandler struct {
 	users         *services.UserService
 	// calls is set by the router rather than the constructor, which already
 	// takes fourteen arguments.
-	calls *services.CSCallService
-	// callAccounts is WA_CALL_ACCOUNTS: the labels of the numbers whose calls
-	// ring in TikMan, so the Panggilan tab only offers to dial from those.
-	callAccounts string
-	publisher    *wa.Publisher
-	redis        *redis.Client
-	logger       *zap.Logger
-	mediaRoot    string
+	calls     *services.CSCallService
+	publisher *wa.Publisher
+	redis     *redis.Client
+	logger    *zap.Logger
+	mediaRoot string
 }
 
 // NewCSHandler constructs a CSHandler.

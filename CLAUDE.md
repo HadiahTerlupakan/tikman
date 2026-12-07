@@ -104,9 +104,8 @@ go test -v -run TestFunctionName ./internal/services/
 
 - `cmd/wa/main.go` — holds every CS WhatsApp session. Voice calls
   (`internal/wa/calls`, on the unofficial `whatsmeow-voip`) ring the CS
-  browsers only for the numbers whose labels are listed in `WA_CALL_ACCOUNTS`
-  (empty: off, calls stay on the phone; a call nobody answers in 45 s is
-  declined). Every call, in and out, is a `cs_calls` row the wa process writes
+  browsers on every paired number, with no per-number switch (a call nobody
+  answers in 45 s is declined, so calls no longer reach the phone). Every call, in and out, is a `cs_calls` row the wa process writes
   as it moves (the CS Inbox "Panggilan" tab, `GET /api/v1/cs/calls`); a CS
   dials out with `POST /api/v1/cs/calls`, which picks the call id and claims
   it before the wa process rings the customer. The first CS to answer claims

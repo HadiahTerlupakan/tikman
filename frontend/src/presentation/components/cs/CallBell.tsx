@@ -1,10 +1,13 @@
-import { Badge, Button, Dropdown, Empty, Typography } from "antd";
-import { CloseOutlined, PhoneOutlined } from "@ant-design/icons";
-import { useCallStore, type MissedCall } from "@/application/stores/callStore";
+import { Badge, Button, Dropdown, Empty } from "antd";
+import { PhoneOutlined } from "@ant-design/icons";
+import { useCsCalls } from "@/application/hooks/useCsCalls";
+import { useCallStore } from "@/application/stores/callStore";
 import { colors } from "@/shared/theme/colors";
-import { shortTime } from "./conversationSummary";
+import { CallHistoryList } from "./CallHistoryList";
+import { openMissedCalls } from "./callSummary";
 
-const { Text } = Typography;
+/** How many calls the panel lists before deferring to the Panggilan tab. */
+const MAX_LISTED = 6;
 
 interface CallBellProps {
   /** Opens one thread in the inbox. */
@@ -13,28 +16,23 @@ interface CallBellProps {
   onSeeAll: () => void;
 }
 
-function caller(call: MissedCall): string {
-  if (call.name) return call.name;
-  return call.phone ? `+${call.phone}` : "Nomor tidak dikenal";
-}
-
 /**
- * The navbar phone beside the bell: green while a customer is calling, and a
- * count of the calls nobody answered until a CS clears them.
+ * The navbar phone beside the bell: green while a customer is calling, a count
+ * of the missed calls nobody has returned yet, and the latest calls.
  */
 export function CallBell({ onOpen, onSeeAll }: CallBellProps) {
-  const missed = useCallStore((s) => s.missed);
+  const history = useCsCalls("");
+  const calls = history.data?.calls ?? [];
+  const missed = openMissedCalls(calls);
   const ringing = useCallStore(
     (s) => !!s.call && !s.call.mine && !s.call.agent,
   );
   const onCall = useCallStore((s) => !!s.call?.mine);
-  const dismiss = useCallStore((s) => s.dismissMissed);
-  const clearAll = useCallStore((s) => s.clearMissed);
 
   const panel = (
     <div
       style={{
-        width: 320,
+        width: 360,
         background: colors.surface,
         border: `1px solid ${colors.border}`,
         borderRadius: 10,
@@ -47,69 +45,32 @@ export function CallBell({ onOpen, onSeeAll }: CallBellProps) {
           borderBottom: `1px solid ${colors.border}`,
           fontSize: 13,
           fontWeight: 500,
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
         }}
       >
-        Panggilan tak terjawab ({missed.length})
+        Panggilan terbaru
         {missed.length > 0 && (
-          <Button type="link" size="small" onClick={clearAll}>
-            Hapus semua
-          </Button>
+          <span style={{ color: colors.danger }}>
+            {" "}
+            · {missed.length} tak terjawab
+          </span>
         )}
       </div>
 
-      {missed.length === 0 ? (
+      {calls.length === 0 ? (
         <div style={{ padding: "18px 14px" }}>
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description="Tidak ada panggilan tak terjawab"
+            description="Belum ada panggilan"
           />
         </div>
       ) : (
         <div style={{ maxHeight: 360, overflowY: "auto" }}>
-          {missed.map((call) => (
-            <div
-              key={call.callId}
-              style={{
-                display: "flex",
-                gap: 10,
-                alignItems: "center",
-                padding: "10px 14px",
-                borderBottom: `1px solid ${colors.border}`,
-              }}
-            >
-              <PhoneOutlined style={{ color: colors.danger }} />
-              <div style={{ minWidth: 0, flex: 1 }}>
-                <Text ellipsis style={{ fontSize: 13, fontWeight: 500 }}>
-                  {caller(call)}
-                </Text>
-                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                  <Text type="secondary" style={{ fontSize: 11 }}>
-                    {shortTime(new Date(call.at).toISOString())}
-                  </Text>
-                  {call.conversationId && (
-                    <Button
-                      type="link"
-                      size="small"
-                      style={{ padding: 0, height: "auto", fontSize: 12 }}
-                      onClick={() => onOpen(call.conversationId as string)}
-                    >
-                      Buka chat
-                    </Button>
-                  )}
-                </div>
-              </div>
-              <Button
-                type="text"
-                size="small"
-                aria-label="Hapus dari daftar"
-                icon={<CloseOutlined />}
-                onClick={() => dismiss(call.callId)}
-              />
-            </div>
-          ))}
+          <CallHistoryList
+            calls={calls.slice(0, MAX_LISTED)}
+            onSelect={(call) =>
+              call.conversationId ? onOpen(call.conversationId) : onSeeAll()
+            }
+          />
         </div>
       )}
 
